@@ -2,4 +2,4 @@
 
 **Track:** CKA · **Minikube profiles:** fleet
 
-Use the [assignments and pass criteria](../../../kubernetes-minikube-course.html#w10). Copy the [lab plan](../../../templates/lab.md) and [evidence record](../../../templates/evidence.md) here, alongside any manifests you write.
+Open the [topic page](index.html) for the assignments and pass criteria. Copy the [lab plan](../../../templates/lab.md) and [evidence record](../../../templates/evidence.md) here, alongside any manifests you write.

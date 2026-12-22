@@ -1,6 +1,6 @@
 # Capstone: ten-minute ingestion pipeline
 
-Build on the [course brief](../kubernetes-minikube-course.html#project). Use [Pipeline recovery](../modules/cka-readiness/pipeline-recovery/README.md) for delivery and recovery, and [Incident response](../modules/platform-security/incident-response/README.md) for hardening, detection and containment. This is a workspace, not a deployable sample.
+Build on the [course brief](../kubernetes-minikube-course.html#project). Use [Pipeline recovery](../modules/cka-readiness/pipeline-recovery/index.html) for delivery and recovery, and [Incident response](../modules/platform-security/incident-response/index.html) for hardening, detection and containment. This is a workspace, not a deployable sample.
 
 | Path | What belongs here |
 | --- | --- |

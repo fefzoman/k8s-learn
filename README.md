@@ -1,8 +1,8 @@
 # Kubernetes on Minikube
 
-This CKA → CKS workspace is organized as `modules/<module>/<topic>/`. Open the [HTML guide](index.html) in a browser to browse all six modules and 24 topics. The [original course](kubernetes-minikube-course.html) remains the reference for assignments, pass criteria, progress tracking and mock scores.
+This CKA → CKS workspace is organized as `modules/<module>/<topic>/`. Open the [HTML guide](index.html) to browse all six modules and 24 topics. Each topic folder has an `index.html` with the course excerpt and a README for workspace notes. Use the [original course](kubernetes-minikube-course.html) for progress tracking and mock scores.
 
-1. Read the [lab setup](kubernetes-minikube-course.html#setup), then start with [Linux and containers](modules/control-loop/linux-and-containers/README.md).
+1. Read the [lab setup](kubernetes-minikube-course.html#setup), then start with [Linux and containers](modules/control-loop/linux-and-containers/index.html).
 2. Copy the [lab plan](templates/lab.md) and [evidence record](templates/evidence.md) into the topic folder alongside your manifests. Mark the assignment complete in the original course only after verifying its pass criteria.
 3. Use the [capstone workspace](capstone/README.md) for the pipeline recovery and incident response topics. Use the [timed mocks](kubernetes-minikube-course.html#exam) for the CKA and CKS assessment topics.
 
