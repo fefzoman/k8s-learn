@@ -32,10 +32,68 @@ patches:
 <p>Helm charts bundle templates, default values, metadata and optionally dependencies. The CLI combines a pinned chart version with release-specific values, runs the template engine and submits the rendered objects on install or upgrade. A release is an installation identity (name/namespace), with recorded revisions often stored as Secrets. Chart version, application image version and release revision are distinct. Charts can parameterize large optional features; layering values can also obscure what is actually enabled. Render first with <code>helm template RELEASE CHART --version VERSION -f values.yaml</code> and compare with installed <code>helm get manifest RELEASE</code> and live objects under the same <code>--kube-context fleet</code> and namespace. <code>helm history</code> shows revision and release state, not whether requests succeed. Rollback creates another release revision; migrations, CRDs, external state and generated credentials may require separate recovery. Treat rendered values and histories as potentially sensitive.</p>
 <h3 id="same-web-chart">One Deployment, three submission paths</h3>
 <p>Read the plain <a href="../../control-loop/deployments/web.yaml">web fixture</a> first. In three separate disposable namespaces, use its Deployment unchanged, use the one-replica overlay above, and use a local chart built from that same Deployment document. Separate namespaces avoid competing managers. The logical names and immutable selector stay the same; UID, namespace and release metadata do not. Compare the served API object rather than YAML formatting.</p>
+<figure class="lesson-diagram vector-figure" data-object="topology" data-source="fig-render-live-boundary" aria-labelledby="fig-render-live-boundary-heading">
+  <strong class="diagram-title obj-label" id="fig-render-live-boundary-heading">Two renders can describe the same workload</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-render-live-boundary-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 218" width="600" height="218" role="img" aria-labelledby="fig-render-live-boundary-title fig-render-live-boundary-desc" style="--obj-svg-min:570px;max-width:600px">
+    <title id="fig-render-live-boundary-title">Two renders can describe the same workload</title>
+    <desc id="fig-render-live-boundary-desc">In separate disposable namespaces, a Kustomize base and overlay or a Helm template and values produce Deployment YAML. The API stores the accepted spec; then a controller observes it and reconciles Pods.</desc>
+    <defs><marker id="fig-render-live-boundary-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+    <rect class="v-panel" x="7" y="7" width="253" height="57" rx="9"/>
+    <text class="v-label" x="19" y="30" text-anchor="start">Base + overlay</text>
+    <text class="v-small" x="19" y="50" text-anchor="start">Kustomize output</text>
+    <rect class="v-panel" x="340" y="7" width="253" height="57" rx="9"/>
+    <text class="v-label" x="352" y="30" text-anchor="start">Chart + values</text>
+    <text class="v-small" x="352" y="50" text-anchor="start">Helm output</text>
+    <path class="edge" d="M134 64 V79 H197 V101" marker-end="url(#fig-render-live-boundary-arrow)"/>
+    <path class="edge" d="M467 64 V79 H403 V101" marker-end="url(#fig-render-live-boundary-arrow)"/>
+    <rect class="v-core" x="112" y="102" width="376" height="53" rx="9"/>
+    <text class="v-label" x="124" y="125" text-anchor="start">Rendered Deployment spec</text>
+    <text class="v-small" x="124" y="145" text-anchor="start">Compare the same fields</text>
+    <path class="edge" d="M300 155 V173" marker-end="url(#fig-render-live-boundary-arrow)"/>
+    <text class="v-mono" x="310" y="170" text-anchor="start">apply separately</text>
+    <rect class="v-panel" x="112" y="174" width="376" height="37" rx="9"/>
+    <text class="v-label" x="124" y="197" text-anchor="start">Live object → controller → Pods</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll horizontally to see the full figure.</p>
+  <figcaption>Rendering is not applying, and an accepted Deployment is not proof that its Pods are Ready.</figcaption>
+</figure>
 <p>For the chart, create <code>Chart.yaml</code> with <code>apiVersion: v2</code>, <code>name: course-web</code> and <code>version: 0.1.0</code>. Copy the Deployment alone to <code>templates/deployment.yaml</code>. In <code>values.yaml</code> put <code>replicas: 2</code> and <code>readinessPath: /</code>. Replace the Deployment's replica value with <code>{{ .Values.replicas }}</code> and its readiness HTTP path value with <code>{{ .Values.readinessPath | quote }}</code>; leave liveness and the selector alone. Render with <code>helm template course-web ./course-web --set replicas=1</code>. Values supplied via files take precedence over chart defaults, later files override earlier ones, and explicit <code>--set</code> overrides these for the same key. A misspelled key can leave a valid but unchanged render unless the chart schema disallows it.</p>
 <p>With Helm 4, <code>helm install course-web ./course-web --kube-context fleet -n LAB_NAMESPACE --wait --timeout 90s</code> installs a release. Test HTTP through an equivalent Service in each namespace. Then attempt an upgrade with <code>--set readinessPath=/missing --wait --timeout 30s</code>. The rendering can be valid and the API accept the revision while the kubelet reports HTTP 404; use history, the live started-but-unready Pod and a client request to explain which copies are serving. Roll back to the known-good revision with the same scope and verify the requested template and HTTP. Check <a href="https://helm.sh/docs/helm/helm_upgrade/">Helm version-specific wait and rollback flags</a> before relying on automatic rollback; do not use replacement flags or touch CRDs to recover a probe.</p>
 <h3 id="extension">Extend the API when desired state needs ownership over time</h3>
 <p>A CustomResourceDefinition installs an API kind and schema so the API server can validate, persist, list and watch its objects. It does not implement the action in the custom spec. An operator is a controller that observes custom objects, compares spec with actual resources and reconciles dependent objects or external systems. Reuse the <a href="../../control-loop/api-and-reconciliation/index.html#controller-chain">watch and work-queue model</a>: validate first, then observe, then update status based on work that can be retried. Owners can support garbage collection where scope rules permit. A finalizer keeps a deletion pending until cleanup is safe; blindly clearing it can strand external objects or erase data without backup.</p>
+<figure class="lesson-diagram vector-figure" data-object="topology" data-source="fig-custom-resource-watch" aria-labelledby="fig-custom-resource-watch-heading">
+  <strong class="diagram-title obj-label" id="fig-custom-resource-watch-heading">A CRD adds the kind; a controller does the work</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-custom-resource-watch-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 211" width="600" height="211" role="img" aria-labelledby="fig-custom-resource-watch-title fig-custom-resource-watch-desc" style="--obj-svg-min:570px;max-width:600px">
+    <title id="fig-custom-resource-watch-title">A CRD adds the kind; a controller does the work</title>
+    <desc id="fig-custom-resource-watch-desc">The CRD defines the Certificate API type. A Certificate object expresses desired state. The controller reads it, writes the output Secret, and reports status to the Certificate object.</desc>
+    <defs><marker id="fig-custom-resource-watch-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker><marker id="fig-custom-resource-watch-change" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="v-accent" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+    <rect class="v-panel" x="7" y="7" width="242" height="60" rx="9"/>
+    <text class="v-label" x="19" y="30" text-anchor="start">Certificate CRD</text>
+    <text class="v-small" x="19" y="50" text-anchor="start">Schema and served kind</text>
+    <rect class="v-core" x="332" y="7" width="261" height="60" rx="9"/>
+    <text class="v-label" x="344" y="30" text-anchor="start">Certificate / web-demo</text>
+    <text class="v-small" x="344" y="50" text-anchor="start">Requested state + status</text>
+    <path class="edge" d="M249 38 H331" marker-end="url(#fig-custom-resource-watch-arrow)"/>
+    <path class="edge" d="M400 67 V139" marker-end="url(#fig-custom-resource-watch-arrow)"/>
+    <text class="v-mono" x="390" y="108" text-anchor="end">watch</text>
+    <path class="v-route" d="M520 140 V68" marker-end="url(#fig-custom-resource-watch-change)"/>
+    <text class="v-mono" x="530" y="108" text-anchor="start">status</text>
+    <rect class="v-panel" x="332" y="140" width="261" height="61" rx="9"/>
+    <text class="v-label" x="344" y="163" text-anchor="start">Certificate controller</text>
+    <text class="v-small" x="344" y="183" text-anchor="start">Reconcile and renew</text>
+    <path class="edge" d="M332 169 H250" marker-end="url(#fig-custom-resource-watch-arrow)"/>
+    <text class="v-mono" x="290" y="160" text-anchor="middle">writes</text>
+    <rect class="v-panel" x="7" y="140" width="242" height="61" rx="9"/>
+    <text class="v-label" x="19" y="163" text-anchor="start">Target Secret</text>
+    <text class="v-small" x="19" y="183" text-anchor="start">Certificate and key</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll horizontally to see the full figure.</p>
+  <figcaption>An accepted Certificate can remain unready if the controller or issuer is not working.</figcaption>
+</figure>
 <p>With a compatible cert-manager installation and <code>cert-manager.io/v1</code> served, this namespaced demonstration requests a self-signed certificate. This is not a globally trusted identity; it is useful for observing reconciliation without an external issuer. Do not store the resulting private key in a walkthrough or evidence file.</p>
 <pre><code class="language-yaml">apiVersion: cert-manager.io/v1
 kind: Issuer

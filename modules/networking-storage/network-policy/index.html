@@ -14,6 +14,30 @@
 <p>The API validates and stores intent; a policy-capable CNI observes it and programs the actual enforcement hooks. Apply success is not proof of enforcement. Establish a known-good path, apply a deny with no competing allow and verify with fresh traffic on the configured Minikube CNI. Enforcement timing, host network behavior and translation order differ across plugins. Core NetworkPolicy works on transport-level selectors, not HTTP paths, TLS peer identities or universal DNS name rules; node traffic has exceptions and <code>hostNetwork</code> is not a portable tenant firewall.</p>
 <h3 id="peer-logic">Use labels as a trust input</h3>
 <p>Assume the server Pods have <code>app: ingest-api</code> and listen on TCP 8080 and 8081. The client namespaces carry <code>team: ingest</code> or <code>team: other</code>, and clients have role producer or other. Apply these policies in the API namespace. For this example the API only replies and does not initiate connections; if it later needs a database, add a separate tightly scoped egress and server-side ingress policy.</p>
+<figure class="lesson-diagram vector-figure" data-object="custom" data-source="fig-selector-intersection" aria-labelledby="fig-selector-intersection-heading">
+  <strong class="diagram-title obj-label" id="fig-selector-intersection-heading">One peer entry means both labels must match</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-selector-intersection-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 176" width="600" height="176" role="img" aria-labelledby="fig-selector-intersection-title fig-selector-intersection-desc" style="--obj-svg-min:570px;max-width:600px">
+    <title id="fig-selector-intersection-title">One peer entry means both labels must match</title>
+    <desc id="fig-selector-intersection-desc">Of four combinations of namespace and Pod labels, only role producer in the team ingest namespace matches the combined peer.</desc>
+    <text class="v-tag" x="12" y="27" text-anchor="start">POD LABEL / NS TEAM</text>
+    <text class="v-tag" x="225" y="27" text-anchor="start">TEAM=INGEST</text>
+    <text class="v-tag" x="423" y="27" text-anchor="start">TEAM=OTHER</text>
+    <text class="v-mono" x="12" y="72" text-anchor="start">role=producer</text>
+    <rect class="v-core" x="210" y="43" width="180" height="45" rx="5"/>
+    <rect class="v-panel" x="407" y="43" width="181" height="45" rx="5"/>
+    <text class="v-small" x="300" y="72" text-anchor="middle">Matches</text>
+    <text class="v-small" x="497" y="72" text-anchor="middle">No match</text>
+    <text class="v-mono" x="12" y="129" text-anchor="start">role=other</text>
+    <rect class="v-panel" x="210" y="100" width="180" height="45" rx="5"/>
+    <rect class="v-panel" x="407" y="100" width="181" height="45" rx="5"/>
+    <text class="v-small" x="300" y="129" text-anchor="middle">No match</text>
+    <text class="v-small" x="497" y="129" text-anchor="middle">No match</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll horizontally to see the full figure.</p>
+  <figcaption>The peer match is just one part of the ingress decision; the ingress rule also limits the destination port.</figcaption>
+</figure>
 <pre><code class="language-yaml">apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -54,6 +78,33 @@ spec:
 <p>Segment ingress and egress with default isolation and narrowly owned additions. Protect namespace labels and Pod creation rights, because label-based trust is only as strong as the authority changing those labels. Keep a separate genuine authentication control for higher-level authorization. For hostile tenant boundaries evaluate node isolation or separate clusters as well as CNI policies; a compromised node is outside what a normal Pod policy promises. Record the test pair and actual CNI implementation when reviewing changes.</p>
 <h3 id="egress-example">Model DNS as its own dependency</h3>
 <p>For the second part of the lab, suppose the API namespace is <code>api-demo</code>, the client Pod labels include <code>role: producer</code>, and the profile uses normal CoreDNS Pods labeled <code>k8s-app: kube-dns</code> in <code>kube-system</code>. The namespace name label is automatically present on supported Kubernetes releases. Verify both label and namespace assumptions before using this sample, and start from the previously working ingress test. Apply in the producer namespace only. This allows DNS and the expected API backends; other client Pods are outside the example's selection.</p>
+<figure class="lesson-diagram vector-figure" data-object="topology" data-source="fig-policy-dns-api" aria-labelledby="fig-policy-dns-api-heading">
+  <strong class="diagram-title obj-label" id="fig-policy-dns-api-heading">A restricted producer has two allowed destinations</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-policy-dns-api-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 217" width="600" height="217" role="img" aria-labelledby="fig-policy-dns-api-title fig-policy-dns-api-desc" style="--obj-svg-min:570px;max-width:600px">
+    <title id="fig-policy-dns-api-title">A restricted producer has two allowed destinations</title>
+    <desc id="fig-policy-dns-api-desc">The producer can query the selected CoreDNS Pods on TCP or UDP 53 and contact selected API Pods on TCP 8080 under the example egress rules.</desc>
+    <defs><marker id="fig-policy-dns-api-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+    <rect class="v-core" x="145" y="6" width="310" height="56" rx="9"/>
+    <text class="v-label" x="157" y="29" text-anchor="start">Producer Pod</text>
+    <text class="v-small" x="157" y="49" text-anchor="start">Selected by role=producer</text>
+    <path class="edge" d="M300 62 V92 H147 V115" marker-end="url(#fig-policy-dns-api-arrow)"/>
+    <path class="edge" d="M300 92 H453 V115" marker-end="url(#fig-policy-dns-api-arrow)"/>
+    <text class="v-mono" x="157" y="84" text-anchor="start">query name</text>
+    <text class="v-mono" x="443" y="84" text-anchor="end">connect to API</text>
+    <rect class="v-panel" x="6" y="116" width="282" height="91" rx="9"/>
+    <text class="v-label" x="18" y="139" text-anchor="start">Cluster DNS</text>
+    <text class="v-small" x="18" y="159" text-anchor="start">kube-system · kube-dns</text>
+    <text class="v-small" x="18" y="178" text-anchor="start">UDP or TCP 53</text>
+    <rect class="v-core" x="312" y="116" width="282" height="91" rx="9"/>
+    <text class="v-label" x="324" y="139" text-anchor="start">Ingestion API</text>
+    <text class="v-small" x="324" y="159" text-anchor="start">api-demo · ingest-api</text>
+    <text class="v-small" x="324" y="178" text-anchor="start">TCP 8080</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll horizontally to see the full figure.</p>
+  <figcaption>If direct HTTP works but requests by name fail, check the actual resolver path rather than loosening the HTTP rule.</figcaption>
+</figure>
 <pre><code class="language-yaml">apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

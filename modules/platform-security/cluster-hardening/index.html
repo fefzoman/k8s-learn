@@ -10,6 +10,30 @@
   <h2 id="lesson">Lesson</h2>
 <p>The <a href="../../cka-readiness/pipeline-recovery/index.html#pipeline">pipeline</a> admits input and retains valuable data. A working route is useful but a reader does not need to change a workload, and a worker does not need node credentials. Threat modeling identifies what can be lost or modified, which actor crosses which boundary, and where a reasonable control can enforce the intended relationship. Start with the synthetic pipeline and local profiles. Inventory and narrow access; do not look for exploitable behavior on outside systems.</p>
 <h3 id="trust">Map enforcement before changing settings</h3>
+<figure class="lesson-diagram vector-figure" data-object="custom" data-source="fig-listen-reachability" aria-labelledby="fig-listen-reachability-heading">
+  <strong class="diagram-title obj-label" id="fig-listen-reachability-heading">A node-local listener can be outside a remote peer’s reach</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-listen-reachability-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 310 204" width="310" height="204" role="img" aria-labelledby="fig-listen-reachability-title fig-listen-reachability-desc" style="--obj-svg-min:310px;max-width:310px">
+    <title id="fig-listen-reachability-title">A node-local listener can be outside a remote peer’s reach</title>
+    <desc id="fig-listen-reachability-desc">In this illustration a process listens only on loopback. A local request can reach that address, while a remote peer cannot reach the loopback socket over the network.</desc>
+    <defs><marker id="fig-listen-reachability-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+    <rect class="v-panel" x="6" y="6" width="298" height="91" rx="5"/>
+    <text class="v-tag" x="17" y="27" text-anchor="start">NODE · EXAMPLE</text>
+    <rect class="v-panel" x="17" y="41" width="93" height="39" rx="5"/>
+    <text class="v-small" x="28" y="66" text-anchor="start">Local probe</text>
+    <path class="edge" d="M110 61 H143" marker-end="url(#fig-listen-reachability-arrow)"/>
+    <rect class="v-core" x="144" y="41" width="148" height="39" rx="5"/>
+    <text class="v-small" x="156" y="66" text-anchor="start">Loopback listener</text>
+    <path class="v-boundary" d="M6 109 H304"/>
+    <rect class="v-panel" x="17" y="147" width="137" height="50" rx="9"/>
+    <text class="v-label" x="29" y="170" text-anchor="start">Remote peer</text>
+    <path class="v-boundary" d="M86 147 V116"/>
+    <path class="v-wire" d="M77 116 H95"/>
+    <text class="v-mono" x="102" y="128" text-anchor="start">no remote path</text>
+    </svg>
+  </div>
+  <figcaption>For a listener bound to a node address, use a separate authorized reachability test; the bind alone is not a network result.</figcaption>
+</figure>
 <div class="table-scroll"><table><caption>From a threat to a verifiable control</caption><thead><tr><th scope="col">Boundary and asset</th><th scope="col">Mechanism</th><th scope="col">Evidence and trade-off</th></tr></thead><tbody>
 <tr><th scope="row">Client → API credentials and desired state</th><td>Trusted TLS endpoint, narrow <a href="../../workload-operations/identity-and-access/index.html#grant">RBAC</a>, admission for workload policies</td><td>Expected authenticated reads succeed, unauthorized writes denied at intended layer. Strong rules need maintained identities and break-glass procedures.</td></tr>
 <tr><th scope="row">Workload → node and peers</th><td>Isolated network, no unneeded node/metadata access, controlled kernel privileges</td><td>Baseline DNS and allowed traffic; block only the mock endpoint as designed. Policies depend on the dataplane and host threat model.</td></tr>
@@ -32,6 +56,30 @@
 
 <h3 id="review-plan">Write a hardened baseline someone can maintain</h3>
 <p>For each finding write a smallest corrective action and a rollback condition that does not reintroduce broad exposure. Example: “reader can get dummy Secrets via namespaced role” is actionable because caller and grant are known; “disable all API access” would also prevent legitimate logs. Use <code>auth can-i</code> for get/list/watch individually and for subresources when relevant. For listeners, report the node and address family: a localhost-only socket on one machine doesn't establish binding or network segregation on its peers. For dependencies, make one compatibility-checked upgrade at a time, compare listeners and service evidence after each step, and keep recovery materials independent of the cluster you may be unable to reach. Classify unresolved checks rather than making a blanket hardening claim.</p>
+<figure class="lesson-diagram vector-figure" data-object="custom" data-source="fig-hardening-controls" aria-labelledby="fig-hardening-controls-heading">
+  <strong class="diagram-title obj-label" id="fig-hardening-controls-heading">Narrow one grant while preserving an allowed operation</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-hardening-controls-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 164" width="600" height="164" role="img" aria-labelledby="fig-hardening-controls-title fig-hardening-controls-desc" style="--obj-svg-min:570px;max-width:600px">
+    <title id="fig-hardening-controls-title">Narrow one grant while preserving an allowed operation</title>
+    <desc id="fig-hardening-controls-desc">In an illustrative namespace, a reader can initially read a dummy Secret and required Pod logs. After removing the unintended Secret grant, verify that Secret access is denied and Pod logs still work.</desc>
+    <text class="v-tag" x="14" y="28" text-anchor="start">READER · SAME NAMESPACE</text>
+    <text class="v-tag" x="325" y="28" text-anchor="start">BEFORE</text>
+    <text class="v-tag" x="464" y="28" text-anchor="start">AFTER</text>
+    <rect class="v-panel" x="6" y="44" width="584" height="45" rx="5"/>
+    <text class="v-label" x="17" y="72" text-anchor="start">Read dummy Secret</text>
+    <text class="v-small" x="326" y="72" text-anchor="start">Allowed</text>
+    <rect class="v-focus" x="451" y="44" width="139" height="45" rx="5"/>
+    <text class="v-small" x="466" y="72" text-anchor="start">Denied</text>
+    <rect class="v-panel" x="6" y="97" width="584" height="45" rx="5"/>
+    <text class="v-label" x="17" y="125" text-anchor="start">Read required Pod logs</text>
+    <text class="v-small" x="326" y="125" text-anchor="start">Allowed</text>
+    <rect class="v-core" x="451" y="97" width="139" height="45" rx="5"/>
+    <text class="v-small" x="466" y="125" text-anchor="start">Allowed</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll horizontally to see the full figure.</p>
+  <figcaption>Use harmless fixtures and the same scoped identity before and after the change.</figcaption>
+</figure>
 <p>Threats interact. A publicly reachable proxy that presents valid TLS can still send requests to an overly privileged API; a workload with no kubeconfig may still inherit a projected token; an isolated Pod can still be allowed by a broad ingress rule in a different policy. Rank by impact and realistic reachability, validate each at the actual enforcing layer, and keep a clean positive control in the same trust zone. Never use live metadata, node secrets or public endpoints as test inputs for this curriculum.</p>
 <h3>Check your reasoning</h3>
 <details><summary>Interpret: A listener inventory shows 10250 on a wildcard address, but a sanctioned peer times out. Why are those observations compatible?</summary><p>The bind describes local socket configuration, not the network path to it. The timeout cannot prove certificate identity, caller authentication or rejection by authorization.</p></details>

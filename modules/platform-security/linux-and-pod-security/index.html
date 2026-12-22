@@ -11,6 +11,31 @@
 <p>Even an approved image can contain a broken program or handle untrusted input. If the API needs to listen on 8080 and write scratch files, it need not inherit node mounts or broad kernel privileges. Build on the <a href="../../control-loop/linux-and-containers/index.html#kernel">Linux process model</a> and <a href="../cluster-hardening/index.html#trust">threat boundaries</a>. The intended security property is limited authority at runtime while the workload remains useful.</p>
 <h3 id="enforcement">Admission approves a spec; kernel and runtime enforce behavior</h3>
 <p>A numeric UID/GID controls file identity and permissions; root is not simply a privileged boolean, and mapping can differ with user namespaces. Linux capabilities divide traditionally privileged operations. Drop ALL when the application doesn't need them, then add only justified capabilities where policy allows. Listening above port 1024 avoids relying on a capability or namespace settings for low ports. <code>allowPrivilegeEscalation: false</code> sets no-new-privileges behavior for ordinary containers, preventing acquisition through mechanisms such as a setuid executable. It does not remove privileges already granted; don't pair a restrictive spec with privileged mode or excessive capabilities. <code>readOnlyRootFilesystem</code> makes the root mount read-only but named volumes can remain writable. A host mount or runtime socket gives the process a path outside normal filesystem isolation; avoid them for app Pods.</p>
+<figure class="lesson-diagram vector-figure" data-object="custom" data-source="fig-admission-kernel" aria-labelledby="fig-admission-kernel-heading">
+  <strong class="diagram-title obj-label" id="fig-admission-kernel-heading">Admission checks the Pod spec; the kernel checks the operation</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-admission-kernel-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 310 246" width="310" height="246" role="img" aria-labelledby="fig-admission-kernel-title fig-admission-kernel-desc" style="--obj-svg-min:310px;max-width:310px">
+    <title id="fig-admission-kernel-title">Admission checks the Pod spec; the kernel checks the operation</title>
+    <desc id="fig-admission-kernel-desc">The API admits a Pod spec under its policy. At the node, a running process requests an operation; the kernel enforces the effective runtime settings rather than rechecking the YAML.</desc>
+    <defs><marker id="fig-admission-kernel-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+    <rect class="v-core" x="6" y="6" width="298" height="71" rx="5"/>
+    <text class="v-tag" x="17" y="27" text-anchor="start">API BOUNDARY</text>
+    <text class="v-label" x="17" y="57" text-anchor="start">Submitted Pod spec</text>
+    <path class="edge" d="M154 77 V117" marker-end="url(#fig-admission-kernel-arrow)"/>
+    <text class="v-mono" x="163" y="100" text-anchor="start">if admitted</text>
+    <rect class="v-panel" x="6" y="118" width="298" height="119" rx="5"/>
+    <text class="v-tag" x="17" y="141" text-anchor="start">NODE / RUNTIME BOUNDARY</text>
+    <rect class="v-panel" x="17" y="157" width="83" height="42" rx="5"/>
+    <text class="v-small" x="27" y="183" text-anchor="start">Process</text>
+    <rect class="v-core" x="210" y="157" width="82" height="42" rx="5"/>
+    <text class="v-small" x="220" y="183" text-anchor="start">Kernel</text>
+    <path class="edge" d="M100 180 H209" marker-end="url(#fig-admission-kernel-arrow)"/>
+    <text class="v-mono" x="154" y="171" text-anchor="middle">operation</text>
+    <text class="v-mono" x="17" y="223" text-anchor="start">UID / capabilities / seccomp</text>
+    </svg>
+  </div>
+  <figcaption>An admitted spec is not a measurement of the running process.</figcaption>
+</figure>
 <p>Seccomp filters system calls, not filesystem paths. <code>RuntimeDefault</code> uses the runtime's bundled profile; its specific allow set can differ by runtime and version. <code>Localhost</code> profiles require matching files on eligible nodes and can break on app or library upgrades. AppArmor, where enabled by the node, restricts operations such as access to paths according to a profile. In Kubernetes v1.35 use <code>appArmorProfile</code> and choose an installed profile; explicit RuntimeDefault can prevent startup on an unsupported node. Do not claim a profile is enforced from an admitted YAML field alone. Measure a useful positive behavior and controlled negative behavior without attempting to escape the sandbox.</p>
 <p>Pod Security Standards define Privileged, Baseline and Restricted policies. Pod Security Admission evaluates the Pod specification against namespace labels; <code>enforce</code> blocks, <code>warn</code> reports warnings and <code>audit</code> annotates audit output. Pin the policy version for reproducible rollouts and review it during upgrades. Enforcement applies to Pod admission, so a Deployment can be accepted while its ReplicaSet is refused Pods. Existing Pods are not retroactively rewritten or stopped. Restricted requires controls including non-root, privilege escalation disabled, seccomp and capability limits on Linux; it does not require a read-only root mount, which is an additional workload decision. RuntimeClass selects a configured handler and can add scheduling and Pod overhead; an object name is not installation of a handler. An alternative runtime can add a stronger boundary at the cost of startup, feature compatibility and overhead.</p>
 <h3 id="restricted-workload">Build a small working workload</h3>
@@ -53,6 +78,31 @@ spec:
 <p>Incident: a compliant Pod accepted but stays ContainerCreating after referencing a RuntimeClass with an absent handler. Read sandbox/kubelet events; the policy may be healthy while the node cannot instantiate the handler. A missing RuntimeClass object can cause failure before scheduling instead. If the container starts then exits with file errors, inspect its configured scratch path and supported volume permissions. Correct the node handler/placement when promised, or report unavailability rather than weakening the namespace. Verify admitted compliant Pods, actual runtime behavior and repeated HTTP success under unchanged policy. Centralize supported node profiles and roll out changes in a canary namespace; a large custom profile fleet creates configuration and compatibility cost.</p>
 <h3 id="effective-controls">Read the running process, not just the manifest</h3>
 <p>In the disposable Restricted example, run <code>id</code> and inspect <code>/proc/1/status</code> inside the app container: compare UID/GID, supplementary groups, <code>CapEff</code>, <code>NoNewPrivs</code> and <code>Seccomp</code>. Zero effective capabilities and <code>NoNewPrivs: 1</code> are narrower observations than “can't perform privileged operations”: UID, file access, namespace and kernel still matter. <code>Seccomp: 2</code> shows filtering, not which exact syscall list the runtime loaded. Check the active LSM in the node and the current process profile before calling AppArmor verified; selecting a Profile name does not install that profile on every node.</p>
+<figure class="lesson-diagram vector-figure" data-object="topology" data-source="fig-writable-scratch-boundary" aria-labelledby="fig-writable-scratch-boundary-heading">
+  <strong class="diagram-title obj-label" id="fig-writable-scratch-boundary-heading">One process sees a read-only root and writable scratch</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-writable-scratch-boundary-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 169" width="600" height="169" role="img" aria-labelledby="fig-writable-scratch-boundary-title fig-writable-scratch-boundary-desc" style="--obj-svg-min:570px;max-width:600px">
+    <title id="fig-writable-scratch-boundary-title">One process sees a read-only root and writable scratch</title>
+    <desc id="fig-writable-scratch-boundary-desc">The same restricted process sees the image root filesystem as read-only and a separately mounted scratch volume as writable for its configured identity.</desc>
+    <defs><marker id="fig-writable-scratch-boundary-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+    <rect class="v-panel" x="7" y="7" width="586" height="153" rx="5"/>
+    <text class="v-tag" x="21" y="29" text-anchor="start">CONTAINER FILESYSTEM VIEW</text>
+    <rect class="v-core" x="19" y="60" width="138" height="65" rx="9"/>
+    <text class="v-label" x="31" y="83" text-anchor="start">App process</text>
+    <text class="v-small" x="31" y="103" text-anchor="start">Effective UID</text>
+    <path class="edge" d="M157 94 H196" marker-end="url(#fig-writable-scratch-boundary-arrow)"/>
+    <rect class="v-focus" x="197" y="53" width="165" height="79" rx="9"/>
+    <text class="v-label" x="209" y="76" text-anchor="start">Root /</text>
+    <text class="v-small" x="209" y="96" text-anchor="start">Write fails</text>
+    <path class="edge" d="M157 113 H173 V145 H472 V132" marker-end="url(#fig-writable-scratch-boundary-arrow)"/>
+    <rect class="v-core" x="382" y="53" width="199" height="79" rx="9"/>
+    <text class="v-label" x="394" y="76" text-anchor="start">Scratch mount</text>
+    <text class="v-small" x="394" y="96" text-anchor="start">Write succeeds</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll horizontally to see the full figure.</p>
+  <figcaption>Validate both with harmless probes and prove the application still serves.</figcaption>
+</figure>
 <p>Container security context overrides overlapping Pod settings, but volume group ownership is tied to Pod/driver handling. Compare a writable scratch test with an attempted benign root write and verify the application marker still works. A dry-run denial with a Restricted reason tests admission. A valid Pod that remains ContainerCreating with a missing runtime handler event instead tests node configuration, not the profile's isolation. Use a disposable, correctly prepared node; roll back the workload's handler selection if it fails while retaining the intended isolation on any workload that serves. Do not claim a runtime you did not start meets the added boundary.</p>
 <h3>Check your reasoning</h3>
 <details><summary>Interpret: A spec shows RuntimeDefault and the process reports Seccomp 2, but a root write fails with Read-only file system. Which mechanism explains the error?</summary><p>Seccomp 2 shows filtering, not the cause of that write error. The root mount flags explain read-only behavior; preserve a deliberate scratch mount and prove it works as the expected UID.</p></details>

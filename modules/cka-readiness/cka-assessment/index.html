@@ -14,6 +14,33 @@
 <p>Use documentation as a field-location tool. If you have a live API, <code>kubectl explain deployment.spec.strategy.rollingUpdate</code> answers field layout quickly; it won't provide operational defaults outside the schema or tell you a rollout passed. Generate skeletons with client dry-run, verify schemas and permissions with server dry-run where appropriate, and use official version-matched task pages for exact command syntax. Use shell history carefully: shared flags can save time but each write must still visibly target the intended environment. Avoid destructive commands copied from a previous task after changing context.</p>
 <h3 id="worked">Worked timed tasks outside the mock forms</h3>
 <p><strong>Task:</strong> “Keep the existing Service name. Fix the client-access failure in <code>timed-net</code> without restarting the Deployment.” Rewrite as three assertions: current context and namespace are correct, correct client reaches existing Service, and the Deployment UID, generation and Pod template are unchanged. Baseline DNS and known backend response as in <a href="../../networking-storage/service-discovery/index.html#port-incident">Lesson 09</a>. An illustrative response from the same client: DNS returns <code>10.96.23.40</code>, Pod IP returns marker, Slice has zero addresses; labels show <code>app=web</code> and selector uses <code>app=website</code>. Edit only the selector in the provided source or patch the Service as required. Verify the updated Slice and new HTTP request; retain the existing template and Pod identities. Looking only at a green Deployment would not satisfy the item.</p>
+<figure class="lesson-diagram vector-figure" data-object="topology" data-source="fig-service-fix-proof" aria-labelledby="fig-service-fix-proof-heading">
+  <strong class="diagram-title obj-label" id="fig-service-fix-proof-heading">Fix the Service without touching the working backend</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-service-fix-proof-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 203" width="600" height="203" role="img" aria-labelledby="fig-service-fix-proof-title fig-service-fix-proof-desc" style="--obj-svg-min:570px;max-width:600px">
+    <title id="fig-service-fix-proof-title">Fix the Service without touching the working backend</title>
+    <desc id="fig-service-fix-proof-desc">The worked task compares direct backend success with the failing Service path. After repairing the Service port mapping, a request via the existing Service succeeds and the Deployment identity and template stay unchanged.</desc>
+    <defs><marker id="fig-service-fix-proof-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker><marker id="fig-service-fix-proof-change" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="v-accent" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+    <rect class="v-panel" x="7" y="10" width="181" height="61" rx="9"/>
+    <text class="v-label" x="19" y="33" text-anchor="start">Original client</text>
+    <text class="v-small" x="19" y="53" text-anchor="start">Same source for tests</text>
+    <path class="edge" d="M188 35 H366" marker-end="url(#fig-service-fix-proof-arrow)"/>
+    <text class="v-mono" x="278" y="26" text-anchor="middle">direct Pod IP</text>
+    <rect class="v-core" x="367" y="10" width="225" height="61" rx="9"/>
+    <text class="v-label" x="379" y="33" text-anchor="start">Backend</text>
+    <text class="v-small" x="379" y="53" text-anchor="start">Marker already works</text>
+    <path class="edge" d="M98 71 V134" marker-end="url(#fig-service-fix-proof-arrow)"/>
+    <rect class="v-focus" x="7" y="135" width="244" height="60" rx="9"/>
+    <text class="v-label" x="19" y="158" text-anchor="start">Existing Service</text>
+    <text class="v-small" x="19" y="178" text-anchor="start">Correct port mapping</text>
+    <path class="v-route" d="M251 165 H475 V72" marker-end="url(#fig-service-fix-proof-change)"/>
+    <text class="v-mono" x="363" y="155" text-anchor="middle">verify marker</text>
+    <text class="v-small" x="274" y="187" text-anchor="start">Deployment unchanged</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll horizontally to see the full figure.</p>
+  <figcaption>Retest from the original client and verify the app marker, not just that a socket opens.</figcaption>
+</figure>
 <p><strong>Task:</strong> “A pending Job must process a report on the labeled worker; do not change labels or remove taints.” First confirm whether the job has created a Pod and whether it is bound. If FailedScheduling reports an untolerated dedicated taint, compare Pod label selection and the exact taint. A small correct change adds a matching toleration while retaining the required selector. An already-created Job can have an immutable Pod template, so if deletion of the original object is not authorized, read the prompt and use an explicitly permitted replacement rather than trying random force flags. Verify placement, successful completion and report evidence, not merely Pod creation. Model this on the <a href="../../workload-operations/placement-and-eviction/index.html#placement">scheduler decision table</a>.</p>
 <div class="table-scroll"><table><caption>Evidence before awarding mock credit</caption><thead><tr><th scope="col">Type of goal</th><th scope="col">Strong check</th><th scope="col">Common false pass</th></tr></thead><tbody>
 <tr><th scope="row">Configuration</th><td>Rendered and observed fields in intended object</td><td>The edited file was never applied</td></tr>
@@ -24,6 +51,28 @@
 <p>At the timer, score only available evidence per domain. Classify lost points: knowledge (wrong mechanism), navigation (couldn't locate field), execution (bad context/command), verification (changed state but failed proof). Drill the two highest-loss patterns with changed names or ports, then rerun a fresh form. After a dangerous mistake such as wrong-cluster writes, stop and resolve the safety process before treating the score as readiness. A production engineer also records rollback and data protection; speed cannot replace those duties.</p>
 <h3 id="schema-drill">Worked exam-style task: distribute three copies without moving labels</h3>
 <p>“In the disposable <code>fleet</code> context, add a topology-spread rule to a new Deployment <code>receipt</code> in existing namespace <code>rehearse</code>. Three replicas must differ by at most one between eligible hostnames; don't relabel the nodes. Prove they run.” “Eligible” matters: the rule compares node domains available to the Pod, not every hostname in inventory; no rule reserves spare resources. Assume two healthy eligible workers, enough capacity for two replicas on either worker, and no other Pod selected by this workload's spread label. On those two hostnames the expected end state is 2 + 1. If only one domain is eligible, the wording does not itself require two domains; ask for that separately in the design.</p>
+<figure class="lesson-diagram vector-figure" data-object="custom" data-source="fig-spread-exam-target" aria-labelledby="fig-spread-exam-target-heading">
+  <strong class="diagram-title obj-label" id="fig-spread-exam-target-heading">Three replicas can meet maxSkew 1 as two plus one</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-spread-exam-target-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 147" width="600" height="147" role="img" aria-labelledby="fig-spread-exam-target-title fig-spread-exam-target-desc" style="--obj-svg-min:570px;max-width:600px">
+    <title id="fig-spread-exam-target-title">Three replicas can meet maxSkew 1 as two plus one</title>
+    <desc id="fig-spread-exam-target-desc">Two eligible workers host three receipt Pods: two on hostname A and one on hostname B. The difference is one.</desc>
+    <rect class="v-core" x="7" y="7" width="281" height="127" rx="5"/>
+    <rect class="v-core" x="312" y="7" width="281" height="127" rx="5"/>
+    <text class="v-tag" x="19" y="30" text-anchor="start">ELIGIBLE HOSTNAME A</text>
+    <text class="v-tag" x="324" y="30" text-anchor="start">ELIGIBLE HOSTNAME B</text>
+    <rect class="v-panel" x="19" y="56" width="115" height="52" rx="9"/>
+    <text class="v-label" x="31" y="79" text-anchor="start">receipt</text>
+    <rect class="v-panel" x="157" y="56" width="115" height="52" rx="9"/>
+    <text class="v-label" x="169" y="79" text-anchor="start">receipt</text>
+    <rect class="v-panel" x="324" y="56" width="115" height="52" rx="9"/>
+    <text class="v-label" x="336" y="79" text-anchor="start">receipt</text>
+    <text class="v-mono" x="492" y="86" text-anchor="start">2 − 1 = 1</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll horizontally to see the full figure.</p>
+  <figcaption>This demonstrates the target for two eligible domains, not a guarantee that two domains are eligible.</figcaption>
+</figure>
 <ol>
 <li><strong>Minute 0–1: scope.</strong> Read <code>kubectl --context=fleet get namespace rehearse</code>, <code>kubectl --context=fleet get nodes -L kubernetes.io/hostname</code>, and check target absence with <code>kubectl --context=fleet -n rehearse get deployment receipt</code>. For this new-resource task an existing Deployment is a reason to stop, not overwrite it.</li>
 <li><strong>Minute 1–3: find the schema.</strong> <code>kubectl --context=fleet api-resources --api-group=apps</code> identifies the namespaced Deployment API. <code>kubectl --context=fleet explain deployment.spec.template.spec.topologySpreadConstraints --api-version=apps/v1</code> finds the PodSpec fields. Use the <a href="../../workload-operations/placement-and-eviction/index.html#spread">spread mechanism</a> to interpret the difference between a scheduling constraint and a preference. Discover the field from the API; do not guess that it belongs to Deployment <code>strategy</code>.</li>

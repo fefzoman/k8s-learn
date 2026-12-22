@@ -99,6 +99,30 @@ nodeRegistration:
 
 <h3 id="upgrades">Plan a compatible interval, not just a target version</h3>
 <p>Minikube owns provisioning, images, certificates and node lifecycle for its profiles. Use <code>minikube -p ops node add</code> only for a disposable profile; don't apply generic package upgrade steps inside a managed node. For rehearsal start a separate profile with a pinned target minor and verify compatibility there. For a real kubeadm installation, use the version-specific upgrade guide: do not skip minor versions. Upgrade the first control plane with the appropriate kubeadm version and upgrade plan/apply, then the remaining control planes with the corresponding per-node procedure, then move workers in batches that preserve availability. For each node coordinate kubelet package/config changes, drain where required, restart and verify before uncordon. The location of config and the applicable package versions must match the selected minor.</p>
+<figure class="lesson-diagram vector-figure" data-object="custom" data-source="fig-node-drain-transition" aria-labelledby="fig-node-drain-transition-heading">
+  <strong class="diagram-title obj-label" id="fig-node-drain-transition-heading">Cordon leaves the Pod in place; drain requests eviction</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-node-drain-transition-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 310 239" width="310" height="239" role="img" aria-labelledby="fig-node-drain-transition-title fig-node-drain-transition-desc" style="--obj-svg-min:310px;max-width:310px">
+    <title id="fig-node-drain-transition-title">Cordon leaves the Pod in place; drain requests eviction</title>
+    <desc id="fig-node-drain-transition-desc">A cordoned node rejects normal new placement but still holds the existing Pod. In the draining view an eviction request targets the existing Pod, subject to applicable safeguards.</desc>
+    <defs><marker id="fig-node-drain-transition-change" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="v-accent" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+    <rect class="v-panel" x="6" y="6" width="298" height="83" rx="5"/>
+    <text class="v-tag" x="17" y="28" text-anchor="start">CORDONED WORKER</text>
+    <rect class="v-core" x="17" y="39" width="144" height="38" rx="9"/>
+    <text class="v-label" x="29" y="62" text-anchor="start">Existing Pod</text>
+    <text class="v-mono" x="177" y="62" text-anchor="start">still here</text>
+    <rect class="v-panel" x="6" y="117" width="298" height="70" rx="5"/>
+    <text class="v-tag" x="17" y="139" text-anchor="start">DRAINING WORKER</text>
+    <rect class="v-panel" x="17" y="150" width="144" height="25" rx="5"/>
+    <text class="v-small" x="27" y="168" text-anchor="start">Existing Pod</text>
+    <path class="v-boundary" d="M89 176 V214"/>
+    <path class="v-route" d="M89 192 V217" marker-end="url(#fig-node-drain-transition-change)"/>
+    <text class="v-mono" x="103" y="209" text-anchor="start">eviction request</text>
+    <text class="v-mono" x="90" y="231" text-anchor="middle">may be removed</text>
+    </svg>
+  </div>
+  <figcaption>A replacement still needs a feasible node, and some Pods are exempt from drain.</figcaption>
+</figure>
 <p>Version skew means different components temporarily run different versions. kubelet must not be newer than the API server it talks to and modern upstream releases allow it several minors older under the skew rules; kubectl is generally supported within one minor of the API server. HA changes narrow what is legal because clients can reach older and newer API servers during the same transition. Use the <a href="https://kubernetes.io/releases/version-skew-policy/">official skew policy</a> and the matching kubeadm documentation for the exact matrix; also validate CNI, CSI, admission webhooks, CRDs and removed APIs. Obtain portable backups and a tested recovery path before any change. Reinstalling an older binary is not a blanket rollback for changed stored objects, certificates, etcd or component config.</p>
 <h3>Incident: node stops renewing its Lease after maintenance</h3>
 <p>Suppose a worker returns from a planned restart but <code>Ready</code> later becomes Unknown. Check the known API endpoint and compare other node Lease renewals first: a single stale lease is not proof of total API loss. On the actual lab node inspect service state and <code>journalctl -u kubelet</code> if the driver uses systemd, then confirm the runtime endpoint with configured <code>crictl info</code>. Illustrative: kubelet reports it cannot dial a Unix CRI socket, containerd is listening on a different configured path and the node is not publishing fresh status. A certificate expiry instead produces authentication or TLS validity errors; inspect <code>kubeadm certs check-expiration</code> for the applicable kubeadm-managed control-plane certificates and inspect time and the specific client trust path for the worker. CNI initialization problems often leave kubelet able to renew a Lease while reporting NetworkNotReady. Correct the supported node configuration on the right host, restart the affected service with your recovery shell ready, compare Lease renewTime, Ready, a newly scheduled Pod and end-to-end web traffic. A kubelet process being active does not by itself prove registration or CRI health.</p>

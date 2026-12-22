@@ -97,6 +97,33 @@ spec:
 </tbody></table></div>
 <h3 id="name-resolution">Name resolution is another connection</h3>
 <p>With the common ClusterFirst Pod DNS policy, kubelet configures the Pod resolver to use cluster DNS and populates search suffixes. CoreDNS watches API resources and answers cluster names such as <code>web.demo09.svc.cluster.local.</code>; the last dot makes the name absolute. <code>web</code> is convenient inside the same namespace, <code>web.demo09</code> includes a namespace, and the actual domain can differ from <code>cluster.local</code>. A resolver with a high <code>ndots</code> setting tries search suffixes for names that are not absolute; this can multiply queries and delay external lookups. CoreDNS forwards names outside its cluster domains according to its configuration. Ordinary Service DNS returns a VIP even if the backend set is empty; headless DNS ordinarily reflects ready endpoints. DNS caching can preserve an old result briefly even after the underlying object changes.</p>
+<figure class="lesson-diagram vector-figure" data-object="topology" data-source="fig-dns-then-http" aria-labelledby="fig-dns-then-http-heading">
+  <strong class="diagram-title obj-label" id="fig-dns-then-http-heading">DNS answers a different question from HTTP</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-dns-then-http-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 217" width="600" height="217" role="img" aria-labelledby="fig-dns-then-http-title fig-dns-then-http-desc" style="--obj-svg-min:570px;max-width:600px">
+    <title id="fig-dns-then-http-title">DNS answers a different question from HTTP</title>
+    <desc id="fig-dns-then-http-desc">The Pod resolver asks cluster DNS for web.demo09 and gets a Service address. The application then makes a separate connection to that address; HTTP depends on the Service and backend.</desc>
+    <defs><marker id="fig-dns-then-http-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+    <rect class="v-core" x="145" y="6" width="310" height="56" rx="9"/>
+    <text class="v-label" x="157" y="29" text-anchor="start">Client Pod</text>
+    <text class="v-small" x="157" y="49" text-anchor="start">Two independent checks</text>
+    <path class="edge" d="M300 62 V92 H147 V115" marker-end="url(#fig-dns-then-http-arrow)"/>
+    <path class="edge" d="M300 92 H453 V115" marker-end="url(#fig-dns-then-http-arrow)"/>
+    <text class="v-mono" x="157" y="84" text-anchor="start">resolve a name</text>
+    <text class="v-mono" x="443" y="84" text-anchor="end">open a connection</text>
+    <rect class="v-panel" x="6" y="116" width="282" height="91" rx="9"/>
+    <text class="v-label" x="18" y="139" text-anchor="start">DNS: which address?</text>
+    <text class="v-small" x="18" y="159" text-anchor="start">web.demo09 → Service VIP</text>
+    <text class="v-small" x="18" y="178" text-anchor="start">Ask cluster DNS</text>
+    <rect class="v-core" x="312" y="116" width="282" height="91" rx="9"/>
+    <text class="v-label" x="324" y="139" text-anchor="start">HTTP: does it serve?</text>
+    <text class="v-small" x="324" y="159" text-anchor="start">Service VIP → backend</text>
+    <text class="v-small" x="324" y="178" text-anchor="start">Connect to Service port</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll horizontally to see the full figure.</p>
+  <figcaption>A DNS answer alone establishes neither endpoint readiness nor a working backend port.</figcaption>
+</figure>
 <h3 id="port-incident">Worked investigation: answer from DNS, no HTTP</h3>
 <p>In a fresh namespace on <code>fleet</code>, deploy the web fixture and a BusyBox client following the <a href="../../control-loop/api-and-reconciliation/index.html#starter">Lesson 02 pattern</a>. For the first comparison place the server and client on eligible different nodes using the <a href="../../workload-operations/placement-and-eviction/index.html#lesson">placement controls</a>; confirm <code>get pods -o wide</code> reports that arrangement. Test the Pod IP, VIP and name from that same client with a bounded timeout and verify the web marker, not just a successful connection. Here <code>demo09</code> and the test addresses are examples. Inspect the client's real resolver suffix before choosing the absolute name.</p>
 <pre><code class="language-sh">kubectl --context=fleet -n demo09 exec client -- cat /etc/resolv.conf

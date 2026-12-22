@@ -16,6 +16,36 @@
 <tr><th scope="row">DaemonSet</th><td>One copy per eligible node in steady state</td><td>Replace a missing node-local agent and adjust when nodes join or leave</td></tr></tbody></table></div>
 <h3 id="job">A batch has attempts, not just a process</h3>
 <p>Imagine four input partitions. Indexed completion gives each attempt an integer index between zero and three; an attempt for partition 2 can be retried without accidentally working on partition 3. This BusyBox stand-in prints the partition it would process; it does not pretend a log line is durable processing. Save the whole document as a new Job in your disposable namespace.</p>
+<figure class="lesson-diagram vector-figure" data-object="custom" data-source="fig-indexed-attempts" aria-labelledby="fig-indexed-attempts-heading">
+  <strong class="diagram-title obj-label" id="fig-indexed-attempts-heading">Retry the partition, not the batch</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-indexed-attempts-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 220" width="600" height="220" role="img" aria-labelledby="fig-indexed-attempts-title fig-indexed-attempts-desc" style="--obj-svg-min:570px;max-width:600px">
+    <title id="fig-indexed-attempts-title">Retry the partition, not the batch</title>
+    <desc id="fig-indexed-attempts-desc">Indices zero through three identify partitions. In this illustration, indices zero, one and three succeed once, while index two has a failed attempt followed by a successful attempt.</desc>
+    <defs><marker id="fig-indexed-attempts-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+    <text class="v-tag" x="10" y="28" text-anchor="start">PARTITION</text>
+    <text class="v-tag" x="167" y="28" text-anchor="start">FIRST ATTEMPT</text>
+    <text class="v-tag" x="398" y="28" text-anchor="start">RETRY</text>
+    <text class="v-label" x="15" y="64" text-anchor="start">Index 0</text>
+    <rect class="v-core" x="158" y="39" width="169" height="34" rx="5"/>
+    <text class="v-small" x="177" y="62" text-anchor="start">Succeeded</text>
+    <text class="v-label" x="15" y="107" text-anchor="start">Index 1</text>
+    <rect class="v-core" x="158" y="82" width="169" height="34" rx="5"/>
+    <text class="v-small" x="177" y="105" text-anchor="start">Succeeded</text>
+    <text class="v-label" x="15" y="150" text-anchor="start">Index 2</text>
+    <rect class="v-focus" x="158" y="125" width="169" height="34" rx="5"/>
+    <text class="v-small" x="177" y="148" text-anchor="start">Failed</text>
+    <text class="v-label" x="15" y="193" text-anchor="start">Index 3</text>
+    <rect class="v-core" x="158" y="168" width="169" height="34" rx="5"/>
+    <text class="v-small" x="177" y="191" text-anchor="start">Succeeded</text>
+    <path class="edge" d="M327 142 H386" marker-end="url(#fig-indexed-attempts-arrow)"/>
+    <rect class="v-core" x="387" y="125" width="201" height="34" rx="5"/>
+    <text class="v-small" x="401" y="148" text-anchor="start">Index 2 succeeds</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll horizontally to see the full figure.</p>
+  <figcaption>A successful Pod is completion evidence, not proof that its side effects were committed exactly once.</figcaption>
+</figure>
 <pre><code class="language-yaml">apiVersion: batch/v1
 kind: Job
 metadata:
@@ -69,6 +99,29 @@ spec:
 <p>A skipped occurrence under Forbid can count as missed. For example, if a minute-interval controller has no recent schedule and is down for two hours, the controller can report <code>TooManyMissedTimes</code>. Do not infer that warning means no Job can start: the <a href="https://github.com/kubernetes/kubernetes/blob/v1.35.1/pkg/controller/cronjob/utils.go">v1.35.1 controller</a> can still consider the most recent occurrence, subject to deadline and concurrency checks. With <code>startingDeadlineSeconds: 120</code> the lookback is bounded to a recent window instead; this is limiting staleness, not replaying two hours of work. Compare the controller's scheduled timestamp annotation (Kubernetes 1.32+), Job creation time and Pod start time, and reconcile expected output IDs. See the <a href="https://v1-35.docs.kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/#job-creation">CronJob scheduling limits</a>. For a daemon, the CURRENT count can include a Pod targeted by node affinity but not yet bound. Check <code>spec.nodeName</code> and the event before promising coverage.</p>
 <h3 id="coverage-demo">Identify the missing node, not a missing replica number</h3>
 <p>A node-local marker daemon is deliberately not the web application; it models software such as a node health collector that must keep coverage as nodes join and depart. On the dedicated profile, label only the intended lab nodes <code>course-agent: enabled</code> and use the corresponding selector. Restore the label after the demonstration. No host mounts or privileged flags are necessary for the node-coverage model.</p>
+<figure class="lesson-diagram vector-figure" data-object="custom" data-source="fig-daemon-node-map" aria-labelledby="fig-daemon-node-map-heading">
+  <strong class="diagram-title obj-label" id="fig-daemon-node-map-heading">DaemonSet coverage counts nodes, not interchangeable replicas</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-daemon-node-map-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 168" width="600" height="168" role="img" aria-labelledby="fig-daemon-node-map-title fig-daemon-node-map-desc" style="--obj-svg-min:570px;max-width:600px">
+    <title id="fig-daemon-node-map-title">DaemonSet coverage counts nodes, not interchangeable replicas</title>
+    <desc id="fig-daemon-node-map-desc">Two labeled nodes should each host one agent. In this illustrative snapshot node B is eligible but has no agent, while the unlabeled node C is not missing one.</desc>
+    <rect class="v-core" x="6" y="9" width="184" height="141" rx="5"/>
+    <text class="v-tag" x="18" y="29" text-anchor="start">NODE A · ELIGIBLE</text>
+    <text class="v-label" x="18" y="55" text-anchor="start">Agent present</text>
+    <text class="v-small" x="18" y="74" text-anchor="start">course-agent=enabled</text>
+    <rect class="v-focus" x="208" y="9" width="184" height="141" rx="5"/>
+    <text class="v-tag" x="220" y="29" text-anchor="start">NODE B · ELIGIBLE</text>
+    <text class="v-label" x="220" y="55" text-anchor="start">Agent missing</text>
+    <text class="v-small" x="220" y="74" text-anchor="start">course-agent=enabled</text>
+    <rect class="v-panel" x="410" y="9" width="184" height="141" rx="5"/>
+    <text class="v-tag" x="422" y="29" text-anchor="start">NODE C · EXCLUDED</text>
+    <text class="v-label" x="422" y="55" text-anchor="start">No agent expected</text>
+    <text class="v-small" x="422" y="74" text-anchor="start">No matching label</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll horizontally to see the full figure.</p>
+  <figcaption>Count the intended eligible nodes and look for one Pod on each; two Pods somewhere would not prove coverage.</figcaption>
+</figure>
 <pre><code class="language-yaml">apiVersion: apps/v1
 kind: DaemonSet
 metadata:

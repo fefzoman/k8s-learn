@@ -39,6 +39,39 @@ spec:
 <p>Use this only on a prepared disposable profile with matching node labels and taints. Omitting the selector makes other nodes available. Omitting <code>effect</code> from a toleration can match several effects; use the narrowest one. In <code>get pod -o wide</code> the NODE column is actual binding; <code>describe pod</code> gives scheduler reasons for Pending and may aggregate multiple causes. A higher <code>priorityClassName</code> influences queue and possible preemption: removing lower-priority Pods can free capacity, but cannot fix a missing node label. Budgets are considered during preemption but do not guarantee complete protection; victims need time to terminate and the nominated placement is not a binding.</p>
 <h3 id="spread">Spread and repair use different constraints</h3>
 <p>Topology spread uses a topology label key, a selector counting matching Pods, and a skew bound. With <code>topologyKey: kubernetes.io/hostname</code>, <code>maxSkew: 1</code> and <code>whenUnsatisfiable: DoNotSchedule</code>, if three eligible domains have counts A=1, B=1, C=0, a new matching Pod on A would make its count 2 relative to minimum 0 and fail the bound; C gives counts 1,1,1 and fits. If C is resource-constrained yet still counted as an eligible topology domain, other filters can leave no placement. Domain inclusion depends on affinity and taint inclusion settings and configured <code>minDomains</code>; inspect actual labels and exclusions. <code>ScheduleAnyway</code> makes spread a score rather than a hard constraint. Put the rule under the Deployment's <code>spec.template.spec</code> and count <code>app: web</code> so it affects the workload in question. A strict rule can preserve distribution at the price of leaving replicas Pending when a domain or headroom is unavailable. The scheduler does not automatically rebalance already running Pods after a new domain appears.</p>
+<figure class="lesson-diagram vector-figure" data-object="custom" data-source="fig-skew-on-nodes" aria-labelledby="fig-skew-on-nodes-heading">
+  <strong class="diagram-title obj-label" id="fig-skew-on-nodes-heading">Place the new Pod in the empty domain</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-skew-on-nodes-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 198" width="600" height="198" role="img" aria-labelledby="fig-skew-on-nodes-title fig-skew-on-nodes-desc" style="--obj-svg-min:570px;max-width:600px">
+    <title id="fig-skew-on-nodes-title">Place the new Pod in the empty domain</title>
+    <desc id="fig-skew-on-nodes-desc">At counts A=1, B=1 and C=0, targeting A leaves a skew of two. Targeting C gives counts one, one, one and a skew of zero, if the other filters also pass.</desc>
+    <text class="v-tag" x="13" y="22" text-anchor="start">ADD ONE MATCHING POD</text>
+    <text class="v-tag" x="262" y="22" text-anchor="start">A</text>
+    <text class="v-tag" x="353" y="22" text-anchor="start">B</text>
+    <text class="v-tag" x="442" y="22" text-anchor="start">C</text>
+    <rect class="v-panel" x="6" y="37" width="581" height="44" rx="5"/>
+    <text class="v-label" x="16" y="66" text-anchor="start">Now</text>
+    <text class="v-mono" x="263" y="66" text-anchor="start">1</text>
+    <text class="v-mono" x="354" y="66" text-anchor="start">1</text>
+    <text class="v-mono" x="443" y="66" text-anchor="start">0</text>
+    <text class="v-small" x="508" y="66" text-anchor="start"></text>
+    <rect class="v-focus" x="6" y="86" width="581" height="44" rx="5"/>
+    <text class="v-label" x="16" y="115" text-anchor="start">Target A</text>
+    <text class="v-mono" x="263" y="115" text-anchor="start">2</text>
+    <text class="v-mono" x="354" y="115" text-anchor="start">1</text>
+    <text class="v-mono" x="443" y="115" text-anchor="start">0</text>
+    <text class="v-small" x="508" y="115" text-anchor="start">Reject</text>
+    <rect class="v-core" x="6" y="135" width="581" height="44" rx="5"/>
+    <text class="v-label" x="16" y="164" text-anchor="start">Target C</text>
+    <text class="v-mono" x="263" y="164" text-anchor="start">1</text>
+    <text class="v-mono" x="354" y="164" text-anchor="start">1</text>
+    <text class="v-mono" x="443" y="164" text-anchor="start">1</text>
+    <text class="v-small" x="508" y="164" text-anchor="start">Fits</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll horizontally to see the full figure.</p>
+  <figcaption>This example isolates the spread rule: C must still pass resource and other hard filters.</figcaption>
+</figure>
 <pre><code class="language-yaml">apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
@@ -55,6 +88,34 @@ spec:
 <p>Suppose three copies are spread, one is unready, and a second node hosts one healthy copy targeted by drain. Illustrative <code>get pdb web</code> shows <code>ALLOWED DISRUPTIONS 0</code>; the drain reports eviction would violate the budget. A drain can also refuse because of emptyDir or an unmanaged Pod: read the exact reason, not just exit code. Here compare PDB status with Pod Ready and owner counts, restore the unhealthy replica or create an additional correctly placed, Ready copy with capacity off the draining node. Do not drop the budget to hide a broken replica. Retry, verify traffic throughout, ensure only expected DaemonSet/static workloads remain, then uncordon with <code>kubectl --context=fleet uncordon NODE</code> after maintenance and verify scheduling. Measure the client experience; a PDB counts healthy replicas, not successful requests, and concurrent failures can still lower availability.</p>
 <h3 id="drain-simulation">Simulate maintenance with a disappearing domain</h3>
 <p>Assume a, b and c each host one web replica; the goal is two healthy copies throughout a drain of b. With three Ready, one eviction is permitted by <code>minAvailable: 2</code>. After eviction the ReplicaSet may create one new Pod immediately, but b is cordoned. If topology spread includes b in the minimum and b has zero matching Pods, a new Pod on a or c may overshoot skew; the remaining free requests can also independently block it. With two currently Ready copies, a second concurrent drain is blocked even though the Deployment still requests three. Cordon is not a migration and a budget is not a request for additional replicas. In the prepared lab, record the set of eligible domains, inspect <code>get pdb -o yaml</code> for <code>desiredHealthy</code>, <code>currentHealthy</code> and <code>disruptionsAllowed</code>, and read the Pending Pod conditions. Add capacity or restore the safe domain, then verify the Pod becomes Ready and the budget permits another eviction; do not assume that placing the replacement in the same failure domain gives equivalent protection.</p>
+<figure class="lesson-diagram vector-figure" data-object="topology" data-source="fig-drain-pdb-boundary" aria-labelledby="fig-drain-pdb-boundary-heading">
+  <strong class="diagram-title obj-label" id="fig-drain-pdb-boundary-heading">Eviction can be allowed while replacement cannot fit</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-drain-pdb-boundary-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 211" width="600" height="211" role="img" aria-labelledby="fig-drain-pdb-boundary-title fig-drain-pdb-boundary-desc" style="--obj-svg-min:570px;max-width:600px">
+    <title id="fig-drain-pdb-boundary-title">Eviction can be allowed while replacement cannot fit</title>
+    <desc id="fig-drain-pdb-boundary-desc">Starting with three ready Pods and minAvailable two, the PDB permits one eviction. There are then two Ready Pods; the replacement still has to pass placement constraints and further voluntary evictions can be blocked.</desc>
+    <defs><marker id="fig-drain-pdb-boundary-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker><marker id="fig-drain-pdb-boundary-change" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="v-accent" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+    <rect class="v-core" x="7" y="8" width="226" height="70" rx="9"/>
+    <text class="v-label" x="19" y="31" text-anchor="start">3 Ready · a / b / c</text>
+    <text class="v-small" x="19" y="51" text-anchor="start">PDB minAvailable: 2</text>
+    <path class="edge" d="M233 42 H367" marker-end="url(#fig-drain-pdb-boundary-arrow)"/>
+    <text class="v-mono" x="300" y="32" text-anchor="middle">evict from b</text>
+    <rect class="v-panel" x="368" y="8" width="225" height="70" rx="9"/>
+    <text class="v-label" x="380" y="31" text-anchor="start">2 Ready · a / c</text>
+    <text class="v-small" x="380" y="51" text-anchor="start">b is cordoned</text>
+    <path class="v-route" d="M474 78 V115 H318 V133" marker-end="url(#fig-drain-pdb-boundary-change)"/>
+    <rect class="v-focus" x="7" y="134" width="312" height="66" rx="9"/>
+    <text class="v-label" x="19" y="157" text-anchor="start">Replacement</text>
+    <text class="v-small" x="19" y="177" text-anchor="start">Placement can still fail</text>
+    <path class="edge" d="M511 78 V133" marker-end="url(#fig-drain-pdb-boundary-arrow)"/>
+    <rect class="v-panel" x="365" y="134" width="228" height="66" rx="9"/>
+    <text class="v-label" x="377" y="157" text-anchor="start">Next eviction</text>
+    <text class="v-small" x="377" y="177" text-anchor="start">Can be blocked by PDB</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll horizontally to see the full figure.</p>
+  <figcaption>The PDB covers disruption through eviction, not a place for the replacement to land.</figcaption>
+</figure>
 <p>For production, scope PDBs to the intended controller population and align them with rollout strategy and maintenance practices. Forcing eviction around unhealthy Pods can eliminate the last copy that could recover; a deliberate policy for unhealthy Pod eviction may be appropriate when unhealthy Pods otherwise block maintenance indefinitely, but only after deciding who owns incident recovery. Plan bounded drains, application readiness and stop conditions. Capture tail latency from a real client while capacity is reduced; PDB arithmetic says how many may be evicted, not whether those left can handle the load.</p>
 <h3 id="scoring-example">Test a preference without relying on it as a guarantee</h3>
 <p>Suppose A and B both pass the hard filters. A has <code>disk=ssd</code> and matching preferred node affinity weight 50; B lacks the label. A has lower remaining CPU, and the scheduler's configured resource score favors B. The affinity weight is a relative score input within its plugin; it is not a reserved percentage or a guaranteed outcome after other plugins normalize and combine scores. Mark SSD <em>required</em> only if the workload cannot operate without it. Pod affinity can favor the same zone as a cache to reduce latency, but using required node-level affinity can concentrate failures; pod anti-affinity by host may intentionally cap one copy per node. Spread generally permits more than one per node as long as skew holds. Choose the constraint that expresses the actual availability model rather than trying to reverse-engineer an observed scheduler tie-break.</p>

@@ -20,9 +20,68 @@
 <p>At rest, the API server can transform stored objects using its configured encryption providers (for example supported KMS integration). It uses the first configured provider for new writes and compatible configured providers for reads. A configuration change does not rewrite old rows. Following the <a href="https://v1-35.docs.kubernetes.io/docs/tasks/administer-cluster/encrypt-data/">version-matched encryption guidance</a>, stage the new provider or key for reads on every API server while retaining the current writer. Only after the fleet can read it, make it the first writer while retaining old read compatibility. Verify safe reads across endpoints, rewrite existing objects under a reviewed procedure, verify storage coverage, and retire old keys only after backup and recovery checks. A partial writer-first rollout can create data that other serving API servers cannot read. Protect provider configuration and snapshot dependencies; authorized clients and compromised application processes are outside the at-rest promise. This is a design exercise, not a live key rotation in Minikube.</p>
 <h3 id="rotation">Incident: Secret updated, database logins still use the old identity</h3>
 <p>Baseline a synthetic low-privilege login and harmless identity query in the disposable database. For planned rotation create a second equivalent access grant, update delivery while both credentials are valid, then reload the process or replace it with a reviewed rollout. Check current Pod identity and the actual <a href="../../control-loop/pod-lifecycle/index.html#configuration">mount vs environment</a> path. An open pool can continue to run under the old login even after the mounted file changes; prove the new identity with a fresh connection. Illustrative sanitized evidence: t0 role <code>worker_v1</code> succeeds; t1 Secret updated but app pool still reports <code>worker_v1</code>; t2 reload and new connection reports <code>worker_v2</code>; t3 fresh <code>worker_v1</code> attempt rejected. Do not capture passwords or credential-bearing commands/output.</p>
+<figure class="lesson-diagram vector-figure" data-object="custom" data-source="fig-credential-rotation-lanes" aria-labelledby="fig-credential-rotation-lanes-heading">
+  <strong class="diagram-title obj-label" id="fig-credential-rotation-lanes-heading">A Secret update and a new database login are separate events</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-credential-rotation-lanes-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 209" width="600" height="209" role="img" aria-labelledby="fig-credential-rotation-lanes-title fig-credential-rotation-lanes-desc" style="--obj-svg-min:570px;max-width:600px">
+    <title id="fig-credential-rotation-lanes-title">A Secret update and a new database login are separate events</title>
+    <desc id="fig-credential-rotation-lanes-desc">At t0 the original login works. At t1 the Secret changes but the existing pool still uses worker_v1. At t2 a freshly opened connection proves worker_v2, before the final attempt with worker_v1 is rejected at t3.</desc>
+    <text class="v-tag" x="12" y="30" text-anchor="start">ILLUSTRATIVE EVENTS</text>
+    <path class="v-wire" d="M171 55 H583"/>
+    <circle class="v-accent" cx="190" cy="55" r="5"/>
+    <text class="v-mono" x="190" y="46" text-anchor="middle">t0</text>
+    <circle class="v-accent" cx="316" cy="55" r="5"/>
+    <text class="v-mono" x="316" y="46" text-anchor="middle">t1</text>
+    <circle class="v-accent" cx="441" cy="55" r="5"/>
+    <text class="v-mono" x="441" y="46" text-anchor="middle">t2</text>
+    <circle class="v-accent" cx="564" cy="55" r="5"/>
+    <text class="v-mono" x="564" y="46" text-anchor="middle">t3</text>
+    <text class="v-label" x="12" y="108" text-anchor="start">Delivery</text>
+    <rect class="v-core" x="312" y="82" width="277" height="42" rx="5"/>
+    <text class="v-small" x="326" y="108" text-anchor="start">Secret updated to worker_v2</text>
+    <text class="v-label" x="12" y="157" text-anchor="start">DB observations</text>
+    <text class="v-small" x="175" y="149" text-anchor="start">v1 works</text>
+    <text class="v-small" x="294" y="149" text-anchor="start">Pool still v1</text>
+    <text class="v-small" x="420" y="149" text-anchor="start">Fresh v2</text>
+    <text class="v-small" x="522" y="149" text-anchor="start">Fresh v1</text>
+    <text class="v-small" x="522" y="171" text-anchor="start">rejected</text>
+    <path class="v-boundary" d="M441 59 V77 M564 59 V77"/>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll horizontally to see the full figure.</p>
+  <figcaption>Verify a fresh connection rather than using the identity from an already-open session.</figcaption>
+</figure>
 <p>If new login fails, compare database grant existence, app delivery and transport from the same workload; “permission denied” after a successful login can be a missing query grant rather than an invalid password. Keep authorized administrative recovery access, stop rotation before removing the last working identity, and coordinate connection draining and credential revocation for old sessions as appropriate. Verify legitimate processing backlog and access, not only a one-time query. Prevent repetition with a rehearsed runbook and expiry alerts.</p>
 <h3 id="mesh">Reachability and mutual authentication</h3>
 <p>Ordinary client-server TLS authenticates the server to the client when properly verified. Mutual TLS adds client authentication using its certificate and proof of key possession. In a sidecar-mode Istio setup, proxies can receive short-lived workload certificates related to their service accounts and establish workload-to-workload TLS. A destination policy configured STRICT requires mTLS on captured inbound traffic; it is not an allowlist of application roles or a NetworkPolicy. Pair it with authorization where only specific principals should call the service. The example assumes compatible Istio CRDs, automatic or configured identity/mTLS, injected workloads and capture on the server. <code>security.istio.io/v1</code> must be served by the installed release.</p>
+<figure class="lesson-diagram vector-figure" data-object="topology" data-source="fig-mesh-proxy-hop" aria-labelledby="fig-mesh-proxy-hop-heading">
+  <strong class="diagram-title obj-label" id="fig-mesh-proxy-hop-heading">The application connection crosses a proxy-to-proxy mTLS hop</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-mesh-proxy-hop-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 157" width="600" height="157" role="img" aria-labelledby="fig-mesh-proxy-hop-title fig-mesh-proxy-hop-desc" style="--obj-svg-min:570px;max-width:600px">
+    <title id="fig-mesh-proxy-hop-title">The application connection crosses a proxy-to-proxy mTLS hop</title>
+    <desc id="fig-mesh-proxy-hop-desc">In this sidecar example, the source app reaches its proxy; the two enrolled proxies mutually authenticate on their connection, then the destination proxy forwards to its app.</desc>
+    <defs><marker id="fig-mesh-proxy-hop-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker><marker id="fig-mesh-proxy-hop-change" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="v-accent" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+    <rect class="v-panel" x="7" y="7" width="218" height="139" rx="5"/>
+    <rect class="v-panel" x="375" y="7" width="218" height="139" rx="5"/>
+    <text class="v-tag" x="19" y="30" text-anchor="start">SOURCE POD</text>
+    <text class="v-tag" x="389" y="30" text-anchor="start">DESTINATION POD</text>
+    <rect class="v-panel" x="18" y="70" width="72" height="51" rx="5"/>
+    <text class="v-small" x="31" y="100" text-anchor="start">App</text>
+    <rect class="v-core" x="119" y="70" width="95" height="51" rx="5"/>
+    <text class="v-small" x="142" y="100" text-anchor="start">Proxy</text>
+    <rect class="v-core" x="386" y="70" width="95" height="51" rx="5"/>
+    <text class="v-small" x="409" y="100" text-anchor="start">Proxy</text>
+    <rect class="v-panel" x="510" y="70" width="72" height="51" rx="5"/>
+    <text class="v-small" x="524" y="100" text-anchor="start">App</text>
+    <path class="edge" d="M90 95 H118" marker-end="url(#fig-mesh-proxy-hop-arrow)"/>
+    <path class="v-route" d="M214 95 H385" marker-end="url(#fig-mesh-proxy-hop-change)"/>
+    <path class="edge" d="M481 95 H509" marker-end="url(#fig-mesh-proxy-hop-arrow)"/>
+    <text class="v-mono" x="300" y="82" text-anchor="middle">mTLS</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll horizontally to see the full figure.</p>
+  <figcaption>Peer authentication does not by itself grant an application operation.</figcaption>
+</figure>
 <pre><code class="language-yaml">apiVersion: security.istio.io/v1
 kind: PeerAuthentication
 metadata:

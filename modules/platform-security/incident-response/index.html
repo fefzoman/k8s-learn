@@ -27,6 +27,28 @@ rules:
 <p>Runtime security monitoring such as Falco consumes supported kernel events and enriches them with container and workload metadata. A rule match is a report about an observed action, not proof of an exploit or the human who performed it. Node sensors need kernel/runtime support and elevated access: isolate and protect them, measure event loss and noise, and operate least-privilege access to alert data. A sample event is training material, not evidence of installed detection. Enable the exec subresource audit metadata separately if needed; the policy above covers only reads. An admitted API exec request does not prove the shell is the only possible source of a process: the application or a scheduled job might also start one. Compare Pod UID, container identity, audit target and stage, UTC times and benign test context. Pods with reused names or clocks out of sync can otherwise create false attribution.</p>
 <h3 id="containment">Worked containment decision</h3>
 <p>Imagine your lab rules alert at 14:12:04Z on a shell in a disposable test Pod, and API audit shows an exec request seconds before. Record both unique identifiers, recorder clock and known test scope. Capture relevant sanitized configuration, image reference and runtime identity before changes where safe. Use a controlled evidence store with restricted access and retention; don't place raw logs in Git. A matching target and time support a correlation, not proof of actor, unless additional identity evidence closes the gap. If evidence is missing, describe the competing explanation explicitly.</p>
+<figure class="lesson-diagram vector-figure" data-object="custom" data-source="fig-containment-two-proofs" aria-labelledby="fig-containment-two-proofs-heading">
+  <strong class="diagram-title obj-label" id="fig-containment-two-proofs-heading">Containment has a negative and a positive proof</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-containment-two-proofs-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 162" width="600" height="162" role="img" aria-labelledby="fig-containment-two-proofs-title fig-containment-two-proofs-desc" style="--obj-svg-min:570px;max-width:600px">
+    <title id="fig-containment-two-proofs-title">Containment has a negative and a positive proof</title>
+    <desc id="fig-containment-two-proofs-desc">After isolating the disposable suspect Pod, verify that disallowed new connections fail and that a healthy workload still commits a test transaction.</desc>
+    <text class="v-tag" x="12" y="23" text-anchor="start">AFTER CONTAINMENT</text>
+    <text class="v-tag" x="214" y="23" text-anchor="start">MEASUREMENT</text>
+    <text class="v-tag" x="406" y="23" text-anchor="start">EXPECTED</text>
+    <rect class="v-panel" x="5" y="36" width="589" height="54" rx="5"/>
+    <text class="v-label" x="14" y="68" text-anchor="start">Suspect test Pod</text>
+    <text class="v-small" x="214" y="68" text-anchor="start">New connections</text>
+    <text class="v-small" x="406" y="68" text-anchor="start">Disallowed paths fail</text>
+    <rect class="v-core" x="5" y="95" width="589" height="54" rx="5"/>
+    <text class="v-label" x="14" y="127" text-anchor="start">Healthy pipeline</text>
+    <text class="v-small" x="214" y="127" text-anchor="start">Test transaction</text>
+    <text class="v-small" x="406" y="127" text-anchor="start">Commit still succeeds</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll horizontally to see the full figure.</p>
+  <figcaption>An existing connection can behave differently from a new one. Check effects on backlog as well.</figcaption>
+</figure>
 <p>Expected traffic is known from the <a href="../../networking-storage/network-policy/index.html#peer-logic">policy matrix</a>. Remove the suspect test Pod from the Service/backend selector and from every applicable allow peer using the preplanned quarantine label scheme; keep it selected by isolation controls. Do not add a “deny” policy and assume it cancels allows. Avoid applying labels to the healthy Deployment template unintentionally. Verify new connections both to and from the isolated Pod as appropriate and test a healthy pipeline transaction plus the backlog. Existing connections can persist or behave differently depending on policy implementation; if needed use a separately approved connection or credential revocation procedure. If the suspect Pod stays reachable, inspect all matching allows and the actual node dataplane, not the policy name. If legitimate traffic fails, verify the Service still has healthy backends and selector scope before broadening permissions.</p>
 <p>Recover with a known verified image and controlled configuration; replace only the affected lab workload after evidence is preserved. For a real incident, rotate exposed credentials using the <a href="../secrets-and-mtls/index.html#rotation">independent delivery and revocation checks</a>, validate durable IDs and re-enable traffic in steps. Do not assume deleting a Pod removes a compromised node or leaked identity. Record detection, containment and recovery separately, along with a prevention change and a verification owner. Protect against alarm fatigue by testing rule scope and comparing with known authorized maintenance rather than simply suppressing shell alerts.</p>
 <h3 id="timeline">Document a defensible timeline</h3>
@@ -39,6 +61,30 @@ rules:
 <p>Include collection time, source and handling for each evidence item. If containment must come before certain collection because data is at risk, say which evidence was lost and why. Keep a copy of prior policy state so reviewers can distinguish the trigger from the remedy. Compare restored workload UID and released image identity with known-good state; inspect ledger and backlog to catch accidental loss of access to the business sink. Findings should name a durable prevention control and how it will be retested, such as denying unneeded exec permissions to that reader while preserving logs.</p>
 <h3 id="evidence-correlation">Decide whether two observations describe the same operation</h3>
 <p>For an authorized drill, record UTC, node, namespace, Pod UID and container ID before touching a sandbox. Use only metadata for synthetic API calls; one harmless allowed read and one denied API operation give a baseline. When the configured policy includes both stages, pair <code>RequestReceived</code> and <code>ResponseComplete</code> using the same <code>auditID</code>; the early entry is not an authorization verdict. The scoped policy above omits <code>RequestReceived</code>, so do not treat its absence as lost telemetry. A connection such as exec can be long-running; record the stages that the policy/backend actually captures.</p>
+<figure class="lesson-diagram vector-figure" data-object="custom" data-source="fig-audit-runtime-join" aria-labelledby="fig-audit-runtime-join-heading">
+  <strong class="diagram-title obj-label" id="fig-audit-runtime-join-heading">Audit and runtime records meet at the workload, not at an actor</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-audit-runtime-join-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 203" width="600" height="203" role="img" aria-labelledby="fig-audit-runtime-join-title fig-audit-runtime-join-desc" style="--obj-svg-min:570px;max-width:600px">
+    <title id="fig-audit-runtime-join-title">Audit and runtime records meet at the workload, not at an actor</title>
+    <desc id="fig-audit-runtime-join-desc">An audit ID pairs stages of one API request. A runtime record reports Pod and container identity. Correlate the observations with workload identity and normalized time; this alone does not identify a person.</desc>
+    <defs><marker id="fig-audit-runtime-join-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+    <rect class="v-panel" x="7" y="7" width="277" height="101" rx="5"/>
+    <text class="v-tag" x="19" y="27" text-anchor="start">API AUDIT</text>
+    <text class="v-label" x="19" y="53" text-anchor="start">auditID pairs stages</text>
+    <text class="v-small" x="19" y="72" text-anchor="start">Request · response · UTC</text>
+    <rect class="v-panel" x="316" y="7" width="277" height="101" rx="5"/>
+    <text class="v-tag" x="328" y="27" text-anchor="start">RUNTIME EVENT</text>
+    <text class="v-label" x="328" y="53" text-anchor="start">Pod UID + container ID</text>
+    <text class="v-small" x="328" y="72" text-anchor="start">Observed process · UTC</text>
+    <path class="edge" d="M145 108 V128 H237 V146" marker-end="url(#fig-audit-runtime-join-arrow)"/>
+    <path class="edge" d="M454 108 V128 H363 V146" marker-end="url(#fig-audit-runtime-join-arrow)"/>
+    <rect class="v-core" x="118" y="147" width="364" height="51" rx="9"/>
+    <text class="v-label" x="130" y="170" text-anchor="start">Match workload, scope and time</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll horizontally to see the full figure.</p>
+  <figcaption>Use audit stages only when the configured policy records them.</figcaption>
+</figure>
 <p>Illustrative: at 10:04:00 the API denies a dummy reader's exec request, status 403. At 10:04:01 the sensor records an instructor-triggered harmless shell in a different container ID on the same named Pod after replacement. The denial cannot have created that process. Read the Pod UID, container start time and test harness record; classify the shell as separate or unattributed if no trustworthy link exists. Before a benign stimulus confirm the sensor's node coverage and drop counters for the interval. No alert with a missing sensor, unsupported kernel or rising drops is not a meaningful negative control.</p>
 <p>Keep the affected Pod outside the healthy service path before testing quarantine. If changing Pod labels makes them stop matching the Deployment selector, a replacement may be created; if a healthy Pod shares the quarantine label it may be cut off. Use a preplanned separate quarantine label and check endpoints, a fresh permitted request and a fresh denied connection. Preserve sanitized evidence before restarts, and reopen service only after the baseline identity and behavior are established.</p>
 <h3>Check your reasoning</h3>

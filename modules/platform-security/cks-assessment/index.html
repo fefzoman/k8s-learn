@@ -19,9 +19,61 @@
 </tbody></table></div>
 <h3 id="worked-security">Worked example: maintain health through a security repair</h3>
 <p>Task: “A namespace is already Restricted. Make the test app serve on 8080, keep the root filesystem read-only, and allow one writable scratch mount. Do not loosen the policy.” Confirm the namespace and version label and capture the expected baseline or the exact failed Create response. If the Deployment was created but no Pod exists, inspect its ReplicaSet FailedCreate event. Illustrative: admission complains that the container does not drop ALL capabilities and has no seccomp profile. Start from the <a href="../linux-and-pod-security/index.html#restricted-workload">restricted process recipe</a>, use declared non-root identity and an owned volume; preserve no-new-privileges and the declared port. Run server dry-run for a Pod built from the template plus a rejected comparison missing one required field. If the new Pod is now admitted but the app exits after <code>Read-only file system</code>, inspect its write path; point scratch output at the prepared mount rather than allowing root writes. Verify the same namespace remains enforced, <code>id</code> and scratch probes show expected behavior, and a bounded app request returns its marker. Stop: no need to add unrequested capabilities or force a policy exception.</p>
+<figure class="lesson-diagram vector-figure" data-object="custom" data-source="fig-repair-two-failure-stages" aria-labelledby="fig-repair-two-failure-stages-heading">
+  <strong class="diagram-title obj-label" id="fig-repair-two-failure-stages-heading">Find out whether the failure happened before or after Pod creation</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-repair-two-failure-stages-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 310 239" width="310" height="239" role="img" aria-labelledby="fig-repair-two-failure-stages-title fig-repair-two-failure-stages-desc" style="--obj-svg-min:310px;max-width:310px">
+    <title id="fig-repair-two-failure-stages-title">Find out whether the failure happened before or after Pod creation</title>
+    <desc id="fig-repair-two-failure-stages-desc">If admission denied creation, the ReplicaSet reports FailedCreate and there is no new Pod. If admission allowed creation and the app exits, the container evidence can show a write to the read-only root.</desc>
+    <defs><marker id="fig-repair-two-failure-stages-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker><marker id="fig-repair-two-failure-stages-change" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="v-accent" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+    <rect class="v-core" x="6" y="6" width="298" height="54" rx="9"/>
+    <text class="v-label" x="18" y="29" text-anchor="start">ReplicaSet requests a Pod</text>
+    <text class="v-small" x="18" y="49" text-anchor="start">Admission checks the spec</text>
+    <path class="v-route" d="M65 60 V154" marker-end="url(#fig-repair-two-failure-stages-change)"/>
+    <path class="edge" d="M275 60 V154" marker-end="url(#fig-repair-two-failure-stages-arrow)"/>
+    <text class="v-mono" x="73" y="91" text-anchor="start">Denied</text>
+    <text class="v-mono" x="263" y="91" text-anchor="end">Allowed</text>
+    <path class="v-boundary" d="M161 118 H304"/>
+    <text class="v-tag" x="162" y="136" text-anchor="start">POD CREATION</text>
+    <rect class="v-focus" x="6" y="155" width="137" height="75" rx="9"/>
+    <text class="v-label" x="18" y="178" text-anchor="start">No new Pod</text>
+    <text class="v-small" x="18" y="198" text-anchor="start">FailedCreate</text>
+    <rect class="v-panel" x="161" y="155" width="143" height="75" rx="9"/>
+    <text class="v-label" x="173" y="178" text-anchor="start">Pod exists</text>
+    <text class="v-small" x="173" y="198" text-anchor="start">App exits on write</text>
+    <text class="v-small" x="173" y="217" text-anchor="start">to read-only root</text>
+    </svg>
+  </div>
+  <figcaption>Keep Restricted in place and point the app at the prepared writable scratch mount.</figcaption>
+</figure>
 <p>Second example: “An enrolled peer still accesses the secure route; reject the other caller’s plaintext connection.” Verify the expected peer and unmeshed client both reached the intended service before the change. Use the <a href="../secrets-and-mtls/index.html#mesh">peer trust evidence</a>, not merely a DNS timeout, to demonstrate the new denial. If the authorized identity fails too, check actual listener, certificate trust and Service endpoint readiness before touching authentication options. For a limited clock, solve and verify the independent namespace/RBAC items before spending longer on missing mesh support. A simulated alert or unsupported handler must remain marked unverified in scoring.</p>
 <h3 id="timed-boundary">Timed transfer drill: prove the admission boundary, not just a healthy Deployment</h3>
 <p>Outside the mock forms: “Make fresh test Pods in an isolated namespace comply with Restricted. Preserve the healthy status service. Report any older Pod that is not evidence of enforcement.” Use a disposable <code>ops</code> namespace and pre-staged compliant application. Write three proof statements: Restricted labels stay in place at the lab version, a fresh compliant Pod serves, and a fresh otherwise equivalent invalid Pod is denied by admission. An old running Pod is not the positive check.</p>
+<figure class="lesson-diagram vector-figure" data-object="custom" data-source="fig-fresh-admission-proof" aria-labelledby="fig-fresh-admission-proof-heading">
+  <strong class="diagram-title obj-label" id="fig-fresh-admission-proof-heading">A fresh admit and a fresh deny prove more than an old Running Pod</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-fresh-admission-proof-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 183" width="600" height="183" role="img" aria-labelledby="fig-fresh-admission-proof-title fig-fresh-admission-proof-desc" style="--obj-svg-min:570px;max-width:600px">
+    <title id="fig-fresh-admission-proof-title">A fresh admit and a fresh deny prove more than an old Running Pod</title>
+    <desc id="fig-fresh-admission-proof-desc">An already-running Pod is not evidence that current admission enforcement works. Test a fresh compliant Pod and an otherwise equivalent fresh noncompliant Pod in the same enforced namespace.</desc>
+    <rect class="v-panel" x="7" y="7" width="586" height="166" rx="5"/>
+    <text class="v-tag" x="20" y="30" text-anchor="start">SAME RESTRICTED NAMESPACE</text>
+    <rect class="v-panel" x="19" y="47" width="172" height="108" rx="5"/>
+    <text class="v-tag" x="31" y="67" text-anchor="start">ALREADY RUNNING</text>
+    <text class="v-label" x="31" y="93" text-anchor="start">Old Pod</text>
+    <text class="v-small" x="31" y="112" text-anchor="start">Not an admit test</text>
+    <rect class="v-core" x="214" y="47" width="172" height="108" rx="5"/>
+    <text class="v-tag" x="226" y="67" text-anchor="start">FRESH · COMPLIANT</text>
+    <text class="v-label" x="226" y="93" text-anchor="start">Create allowed</text>
+    <text class="v-small" x="226" y="112" text-anchor="start">Must also serve</text>
+    <rect class="v-focus" x="409" y="47" width="172" height="108" rx="5"/>
+    <text class="v-tag" x="421" y="67" text-anchor="start">FRESH · INVALID</text>
+    <text class="v-label" x="421" y="93" text-anchor="start">Create denied</text>
+    <text class="v-small" x="421" y="112" text-anchor="start">Expect policy reason</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll horizontally to see the full figure.</p>
+  <figcaption>Keep the legitimate service check alongside the negative admission check.</figcaption>
+</figure>
 <ol><li>At minute 0, use explicit context and namespace to read labels and version. Discover the core Pod API with <code>kubectl api-resources</code> in the intended context. Read <code>kubectl explain pod.spec.containers.securityContext --api-version=v1</code> and the <a href="../linux-and-pod-security/index.html#restricted-workload">restricted workload</a> before editing. Find which fields apply at Pod and container scope.</li>
 <li>At minute 3, construct two disposable Pods from the same input. Remove only <code>allowPrivilegeEscalation: false</code> in the negative candidate. Use strict server-side dry-run on both. An illustrative negative result names <code>violates PodSecurity</code> and the missing field; a schema typo or an RBAC denial is not the intended mechanism.</li>
 <li>At minute 7, create only the accepted candidate, observe effective non-root identity and make the lab HTTP request. If it passes admission but fails I/O, leave policy enabled and check its write path. If time expires after both dry-runs, record the admission tests but no runtime health credit. Go to an independent task rather than exempting the namespace. Review the exact scope and remove the fresh test objects you created.</li></ol>

@@ -56,6 +56,34 @@
 <p>For <code>GET /api/v1/namespaces/ingest/pods/web/log</code>, the API server authenticates, then authorizes verb <code>get</code>, core group, resource <code>pods</code>, subresource <code>log</code>, name <code>web</code>, namespace <code>ingest</code>. A collection GET maps to <code>list</code>, not get; a watch is another verb. <code>pods/exec</code> is a separate, high-impact subresource and may involve different verbs for different transport methods; do not grant broad <code>pods/*</code> to make logs work. A rejected credential commonly yields 401; a recognized identity lacking authorization typically gets 403. Admission can also reject an authorized write, sometimes with a 403: read the reason and check the identity and operation rather than keying solely on a code. Reads such as ordinary list are not subject to mutating object admission.</p>
 <h3 id="grant">Grant one responsibility</h3>
 <p>RBAC rules are additive allow rules. A Role is namespaced; a ClusterRole can describe cluster-wide resources (such as Nodes) and reusable namespaced permissions. A RoleBinding grants permissions only in its own namespace, including when its reference is to a ClusterRole. A ClusterRoleBinding grants at cluster scope; for namespaced resources that can mean across all namespaces. The subject namespace below is the account's identity, not the location of the granted permission. Use these documents with an explicit, newly created namespace <code>ingest</code> on the disposable <code>core</code> profile.</p>
+<figure class="lesson-diagram vector-figure" data-object="topology" data-source="fig-binding-scope" aria-labelledby="fig-binding-scope-heading">
+  <strong class="diagram-title obj-label" id="fig-binding-scope-heading">A binding grants access where it lives</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-binding-scope-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 213" width="600" height="213" role="img" aria-labelledby="fig-binding-scope-title fig-binding-scope-desc" style="--obj-svg-min:570px;max-width:600px">
+    <title id="fig-binding-scope-title">A binding grants access where it lives</title>
+    <desc id="fig-binding-scope-desc">A ServiceAccount from another namespace can be the subject of a RoleBinding in ingest. The binding may reference a ClusterRole, but it grants access only within ingest.</desc>
+    <defs><marker id="fig-binding-scope-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+    <rect class="v-panel" x="7" y="9" width="195" height="103" rx="5"/>
+    <text class="v-tag" x="19" y="29" text-anchor="start">SUBJECT NAMESPACE</text>
+    <text class="v-label" x="19" y="55" text-anchor="start">ServiceAccount</text>
+    <text class="v-small" x="19" y="74" text-anchor="start">Identity can be elsewhere</text>
+    <rect class="v-core" x="263" y="6" width="330" height="200" rx="5"/>
+    <text class="v-tag" x="278" y="28" text-anchor="start">INGEST NAMESPACE</text>
+    <rect class="v-panel" x="280" y="48" width="296" height="55" rx="9"/>
+    <text class="v-label" x="292" y="71" text-anchor="start">RoleBinding</text>
+    <text class="v-small" x="292" y="91" text-anchor="start">Grant applies only in ingest</text>
+    <path class="edge" d="M202 76 H279" marker-end="url(#fig-binding-scope-arrow)"/>
+    <path class="edge" d="M430 103 V145" marker-end="url(#fig-binding-scope-arrow)"/>
+    <text class="v-mono" x="439" y="131" text-anchor="start">allows in ingest</text>
+    <rect class="v-panel" x="280" y="146" width="296" height="46" rx="9"/>
+    <text class="v-label" x="292" y="169" text-anchor="start">Namespaced resources</text>
+    <text class="v-mono" x="17" y="142" text-anchor="start">Referenced rules can come</text>
+    <text class="v-mono" x="17" y="163" text-anchor="start">from a ClusterRole.</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll horizontally to see the full figure.</p>
+  <figcaption>The subject namespace identifies the account. It does not determine the target namespace.</figcaption>
+</figure>
 <pre><code class="language-yaml">apiVersion: v1
 kind: ServiceAccount
 metadata:

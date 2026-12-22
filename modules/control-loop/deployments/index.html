@@ -156,6 +156,33 @@ kubectl --context=core -n demo04 exec client -- wget -T 3 -qO- http://web/</code
 <p>Use compatible API and schema changes so old and new versions can run together. Observe requests by version, including latency and errors on new connections, alongside rollout conditions. A single-node Minikube demonstrates replacement but no independent failure domains. Spread enough replicas across nodes or zones to survive the failure you claim to tolerate; verify capacity and request distribution rather than multiplying replicas blindly.</p>
 <h3 id="safe-window">Investigate the release as a time series</h3>
 <p>Imagine the corrected new replica passes at t=18, fails one readiness attempt at t=22, passes again at t=24, and the next replicas take ten seconds to start. The failure threshold decides if a single failure flips Pod readiness at all. If it does flip, deployment availability's five continuous seconds start anew after readiness returns. Before treating erratic client latency as a failed release, align three records: kubelet probe failures and durations, ReplicaSet changes and Pod readiness intervals, and actual client latency/error tallies. For stable measurement use fresh connections at a bounded cadence, count requests sent and responses by version, and report errors with timestamps. A single keep-alive connection may stay pinned to one old replica. A sampled client cannot prove no user had an interruption.</p>
+<figure class="lesson-diagram vector-figure" data-object="custom" data-source="fig-probe-clock" aria-labelledby="fig-probe-clock-heading">
+  <strong class="diagram-title obj-label" id="fig-probe-clock-heading">One readiness loss resets the availability clock</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-probe-clock-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 172" width="600" height="172" role="img" aria-labelledby="fig-probe-clock-title fig-probe-clock-desc" style="--obj-svg-min:570px;max-width:600px">
+    <title id="fig-probe-clock-title">One readiness loss resets the availability clock</title>
+    <desc id="fig-probe-clock-desc">Assuming the failure at 22 seconds flips readiness, the four seconds from 18 to 22 do not qualify. Five uninterrupted Ready seconds after 24 qualify the Pod as Available at 29.</desc>
+    <text class="v-tag" x="10" y="23" text-anchor="start">ELAPSED TIME · SECONDS</text>
+    <path class="v-wire" d="M76 69 H583"/>
+    <path class="v-wire" d="M100 63 V76 M260 63 V76 M340 63 V76 M540 63 V76"/>
+    <text class="v-mono" x="100" y="52" text-anchor="middle">18</text>
+    <text class="v-mono" x="260" y="52" text-anchor="middle">22</text>
+    <text class="v-mono" x="340" y="52" text-anchor="middle">24</text>
+    <text class="v-mono" x="540" y="52" text-anchor="middle">29</text>
+    <rect class="v-core" x="100" y="86" width="160" height="25" rx="5"/>
+    <rect class="v-focus" x="260" y="86" width="80" height="25" rx="5"/>
+    <rect class="v-core" x="340" y="86" width="200" height="25" rx="5"/>
+    <text class="v-small" x="180" y="104" text-anchor="middle">Ready</text>
+    <text class="v-small" x="300" y="104" text-anchor="middle">Not Ready</text>
+    <text class="v-small" x="440" y="104" text-anchor="middle">Ready</text>
+    <path class="v-wire" d="M100 121 V130 H260 V121 M340 121 V130 H540 V121"/>
+    <text class="v-small" x="180" y="151" text-anchor="middle">4 s · too short</text>
+    <text class="v-small" x="440" y="151" text-anchor="middle">5 s · Available at 29</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll horizontally to see the full figure.</p>
+  <figcaption>This trace assumes that the configured failure threshold is reached at t=22.</figcaption>
+</figure>
 <p><strong>Second simulation:</strong> with five desired, surge 2 and unavailable 1, two new copies can be requested while the five old copies serve. The controller can step down one healthy old copy before the new ones become available, leaving at least four. After the two new ones become Available, the sum is six; at most two more old available copies can be removed before falling to four. Observed active and terminating numbers may not drop simultaneously, and requests accounted to terminating Pods can still prevent placement. When planning for one broken node, calculate the release budget <em>after</em> the node loss: free CPU/memory, spread constraints, and serving throughput. If your SLO needs three available copies and the system idles at three, no rollout setting creates room for an involuntary loss.</p>
 <div class="table-scroll"><table><caption>Separating similar-looking progress failures</caption><thead><tr><th scope="col">Earliest divergence</th><th scope="col">Evidence</th><th scope="col">First correction to evaluate</th></tr></thead><tbody>
 <tr><th scope="row">ReplicaSet wants a copy; none created</th><td>FailedCreate and admission detail</td><td>Repair resource policy or template, not readiness</td></tr>

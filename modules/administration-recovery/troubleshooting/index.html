@@ -11,6 +11,30 @@
 <p>A customer says “ingestion is down.” You do not yet know whether their request hit a listener, got rejected by application logic, or committed but lost its response. Troubleshooting is the discipline of picking an observation that would differ under competing explanations. Start with the reported transaction and its scope (client, timestamp, namespace, affected paths). Work from the first boundary that has evidence of failure, not the most familiar component.</p>
 <h3 id="method">Turn symptoms into hypotheses</h3>
 <p>Record context, namespace, expected outcome and last known good time before changing anything. Separate <em>desired state</em> (manifests and admitted API fields), <em>observed state</em> (conditions, version, controller counts) and <em>runtime evidence</em> (new connections, process status, data). Check generation and timestamps; a displayed status may describe the previous configuration. Preserve relevant observations before remediation, record UTC and intent, then change one causal variable and rerun both the original failing check and a nearby healthy control. Avoid copying secrets, private log payloads or runtime data outside approved evidence channels.</p>
+<figure class="lesson-diagram vector-figure" data-object="custom" data-source="fig-evidence-cross-section" aria-labelledby="fig-evidence-cross-section-heading">
+  <strong class="diagram-title obj-label" id="fig-evidence-cross-section-heading">Compare desired, observed and runtime state</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-evidence-cross-section-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 193" width="600" height="193" role="img" aria-labelledby="fig-evidence-cross-section-title fig-evidence-cross-section-desc" style="--obj-svg-min:570px;max-width:600px">
+    <title id="fig-evidence-cross-section-title">Compare desired, observed and runtime state</title>
+    <desc id="fig-evidence-cross-section-desc">For the same workload and time window, compare the admitted target, what the controller has observed, and what a live request or process reports.</desc>
+    <text class="v-tag" x="13" y="24" text-anchor="start">SAME WORKLOAD · SAME TIME WINDOW</text>
+    <rect class="v-panel" x="8" y="37" width="584" height="43" rx="5"/>
+    <text class="v-label" x="17" y="65" text-anchor="start">Desired</text>
+    <text class="v-small" x="139" y="65" text-anchor="start">Deployment spec</text>
+    <text class="v-small" x="410" y="65" text-anchor="start">What should happen?</text>
+    <rect class="v-panel" x="8" y="85" width="584" height="43" rx="5"/>
+    <text class="v-label" x="17" y="113" text-anchor="start">Observed</text>
+    <text class="v-small" x="139" y="113" text-anchor="start">Controller status + generation</text>
+    <text class="v-small" x="410" y="113" text-anchor="start">Has it seen the change?</text>
+    <rect class="v-core" x="8" y="133" width="584" height="43" rx="5"/>
+    <text class="v-label" x="17" y="161" text-anchor="start">Runtime</text>
+    <text class="v-small" x="139" y="161" text-anchor="start">Fresh request / process / data</text>
+    <text class="v-small" x="410" y="161" text-anchor="start">What actually happens?</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll horizontally to see the full figure.</p>
+  <figcaption>Check generation and timestamps before treating all three observations as a single snapshot.</figcaption>
+</figure>
 <div class="table-scroll"><table><caption>Pick the next test at the first broken boundary</caption><thead><tr><th scope="col">Question</th><th scope="col">Test and provenance</th><th scope="col">What it cannot tell you</th></tr></thead><tbody>
 <tr><th scope="row">API available and request admitted?</th><td>Explicit context; <code>get --raw='/readyz?verbose'</code> if authorized, server dry-run, reason returned by API; <code>auth can-i</code> distinguishes permission queries</td><td>Readiness checks an endpoint; successful dry-run does not start anything</td></tr>
 <tr><th scope="row">Was an instance created and bound?</th><td>Deployment/ReplicaSet/Pod snapshots, owner refs, scheduler events, assigned node</td><td>Reported counts lag; scheduling success is not runtime success</td></tr>
@@ -21,6 +45,29 @@
 <p>Events are short-lived, aggregated notifications from specific producers; <code>kubectl get events --for pod/NAME</code> is useful for recent scheduling or kubelet decisions, not universal history. Metrics quantify trends and saturation; <code>top</code> exposes a recent resource sample and misses short spikes. Logs explain individual decisions where instrumented. Traces correlate stages of one request if context propagation and sampling are configured; absence of a sampled span is not proof a stage never ran. Where authorized and supported, <code>kubectl debug</code> can attach a temporary diagnostic container to an existing Pod's network namespace, or create a copy for reproduction; the copy is a different identity and filesystem, and process visibility depends on runtime and options. Specify an approved image and avoid unnecessary node privileges.</p>
 <h3 id="incidents">Investigation one: timeout with healthy Pods</h3>
 <p>Initial baseline: three <code>web</code> copies, Service with named backend port, one working client. After a deployment, reads from a single namespace time out. Illustrative evidence: DNS returns a VIP, the same client can read the backend on 80, Slice publishes 8081 with ready addresses. A stale probe can lie about application health but the direct request confirms an appropriate listener; a network policy could also drop traffic, but the desired target changed and Slice confirms the bad port. Restore the named mapping as in <a href="../../networking-storage/service-discovery/index.html#port-incident">Lesson 09</a>, wait for slice convergence, and prove name and VIP both work on new connections. Prevent recurrence by checking rendered Service target and target listener in a release smoke check; no node restart was needed.</p>
+<figure class="lesson-diagram vector-figure" data-object="topology" data-source="fig-port-evidence-gap" aria-labelledby="fig-port-evidence-gap-heading">
+  <strong class="diagram-title obj-label" id="fig-port-evidence-gap-heading">The listener works; the Service forwards to a different port</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-port-evidence-gap-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 203" width="600" height="203" role="img" aria-labelledby="fig-port-evidence-gap-title fig-port-evidence-gap-desc" style="--obj-svg-min:570px;max-width:600px">
+    <title id="fig-port-evidence-gap-title">The listener works; the Service forwards to a different port</title>
+    <desc id="fig-port-evidence-gap-desc">The same client gets a DNS result and can reach the backend directly on port 80. The Service path uses a ready address but forwards to port 8081 in the worked incident.</desc>
+    <defs><marker id="fig-port-evidence-gap-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker><marker id="fig-port-evidence-gap-change" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="v-accent" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+    <rect class="v-panel" x="7" y="72" width="126" height="61" rx="9"/>
+    <text class="v-label" x="19" y="95" text-anchor="start">Same client</text>
+    <text class="v-small" x="19" y="115" text-anchor="start">DNS → VIP</text>
+    <path class="edge" d="M133 93 H172 V40 H211" marker-end="url(#fig-port-evidence-gap-arrow)"/>
+    <path class="v-route" d="M133 113 H172 V157 H211" marker-end="url(#fig-port-evidence-gap-change)"/>
+    <rect class="v-core" x="212" y="8" width="381" height="66" rx="9"/>
+    <text class="v-label" x="224" y="31" text-anchor="start">Direct Pod IP :80</text>
+    <text class="v-small" x="224" y="51" text-anchor="start">Known listener responds</text>
+    <rect class="v-focus" x="212" y="123" width="381" height="66" rx="9"/>
+    <text class="v-label" x="224" y="146" text-anchor="start">Service VIP → backend :8081</text>
+    <text class="v-small" x="224" y="166" text-anchor="start">Ready address, incorrect port</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll horizontally to see the full figure.</p>
+  <figcaption>Use the ready EndpointSlice address and its port together; Ready alone does not prove that a target port is correct.</figcaption>
+</figure>
 <h3>Investigation two: rollout failure with no new logs</h3>
 <p>A rollout adds a node selector to a new revision and it stops progressing, although existing Pods still serve. Status says Pending; this could be scheduling or setup. Check <code>.spec.nodeName</code> before reading logs: no binding means no container. Illustrative event <code>0/3 nodes are available: 3 node(s) didn't match Pod's node affinity/selector</code> points to the new hard selector rather than CPU or image pulls. Compare effective template with actual node labels; if intended dedicated nodes were removed, restore the valid capacity or undo only the selector change. Verify binding, readiness and new revision response with <a href="../../control-loop/deployments/index.html#broken-readiness">availability budgets</a> intact. If the Pod instead has a node, test events for FailedMount or pull failures; check <a href="../../networking-storage/persistent-storage/index.html#storage-chain">claim and attachment</a> before changing selectors. Write the selector into a reviewed overlay and test it against target node inventory.</p>
 <h3>Investigation three: finite work fails after startup</h3>

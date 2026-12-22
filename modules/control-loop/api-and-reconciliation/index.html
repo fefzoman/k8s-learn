@@ -133,6 +133,34 @@ pod/web-7c976b6f56-5q9dl   1/1     Running   0
 pod/web-7c976b6f56-zd8jt   1/1     Running   0</code></pre>
 <h3 id="object-lifetimes">Deletion and the replacement incident</h3>
 <p>Suppose a teammate deletes one Pod hoping to take one server offline permanently. The API marks the Pod for deletion and the node begins graceful shutdown; the ReplicaSet still needs two active copies, so it creates a new Pod even if the old one is still terminating. The new Pod has a different UID and is bound independently. Compare <code>.metadata.ownerReferences</code> on the old or surviving Pod and the ReplicaSet: the Pod points to the ReplicaSet UID, which points to the Deployment UID. A standalone Pod has no such controller. An owner reference is lifecycle metadata, not a selector or proof of network membership.</p>
+<figure class="lesson-diagram vector-figure" data-object="topology" data-source="fig-pod-uid-replacement" aria-labelledby="fig-pod-uid-replacement-heading">
+  <strong class="diagram-title obj-label" id="fig-pod-uid-replacement-heading">One slot, two Pod identities</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-pod-uid-replacement-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 224" width="600" height="224" role="img" aria-labelledby="fig-pod-uid-replacement-title fig-pod-uid-replacement-desc" style="--obj-svg-min:570px;max-width:600px">
+    <title id="fig-pod-uid-replacement-title">One slot, two Pod identities</title>
+    <desc id="fig-pod-uid-replacement-desc">A ReplicaSet still wants two active Pods after web-A starts terminating. The surviving web-B stays; replacement web-C joins it, while web-A can still be shutting down.</desc>
+    <defs><marker id="fig-pod-uid-replacement-change" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="v-accent" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+    <rect class="v-core" x="179" y="6" width="242" height="58" rx="9"/>
+    <text class="v-label" x="191" y="29" text-anchor="start">ReplicaSet</text>
+    <text class="v-small" x="191" y="49" text-anchor="start">Desired count: 2</text>
+    <path class="v-wire" d="M242 64 V108 H98 V132"/>
+    <path class="v-wire" d="M300 64 V132"/>
+    <path class="v-route" d="M358 64 V108 H502 V132" marker-end="url(#fig-pod-uid-replacement-change)"/>
+    <rect class="v-focus" x="6" y="133" width="184" height="71" rx="9"/>
+    <text class="v-label" x="18" y="156" text-anchor="start">web-A</text>
+    <text class="v-small" x="18" y="176" text-anchor="start">Old UID · terminating</text>
+    <rect class="v-panel" x="208" y="133" width="184" height="71" rx="9"/>
+    <text class="v-label" x="220" y="156" text-anchor="start">web-B</text>
+    <text class="v-small" x="220" y="176" text-anchor="start">Same UID · stays</text>
+    <rect class="v-panel" x="410" y="133" width="184" height="71" rx="9"/>
+    <text class="v-label" x="422" y="156" text-anchor="start">web-C</text>
+    <text class="v-small" x="422" y="176" text-anchor="start">New UID · replacement</text>
+    <text class="v-mono" x="511" y="105" text-anchor="start">creates</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll horizontally to see the full figure.</p>
+  <figcaption>Compare owner UIDs and Pod UIDs: the replacement belongs to the same ReplicaSet but is a new object.</figcaption>
+</figure>
 <p>When an owner is removed, garbage collection normally removes dependents in the background; foreground deletion keeps the owner visible until blocking dependents are deleted, and orphaning leaves dependents without that ownership. A finalizer is a key indicating cleanup that must finish before deletion completes. A deletion timestamp plus a lingering finalizer means “deletion requested,” not “safe to erase the key.” Find the controller that owns the cleanup before intervening. A disappearing API object does not by itself prove a disconnected node stopped executing; avoid force deletion as a substitute for fencing a node that might still reach shared data.</p>
 <p>If desired remains two and no replacement exists, inspect ReplicaSet events for <code>FailedCreate</code>: quota, policy, or admission failures can block the create despite a healthy Deployment object. If a replacement exists without a node, inspect scheduler events; if bound but waiting, inspect the kubelet-produced container state and pull or mount events. Only a started process can emit application logs. This ordering avoids changing the Deployment image to “fix” a quota refusal. A watch with <code>get pods -w</code> shows transitions, while <code>describe</code> adds recent events that can expire; neither is a complete historical log. A minimal recovery lowers the desired target only if you actually intend one copy; otherwise fix the failing boundary and verify two available copies plus an independent HTTP request.</p>
 <p>One controller owns each decision, which isolates failures but creates convergence delays. A short API outage need not immediately stop running containers; it prevents new decisions and may hide fresh observations. Cluster-wide watches on large objects and repeated full listings can load the API server. Scope by namespace and labels, use incremental observations, and measure service health separately from object counts. For the hands-on selector fault below, predict the outcome: if the Service selector no longer matches, DNS can still resolve the ClusterIP while no usable backend addresses remain. If it matches but the target port is wrong, addresses may remain ready and connections still fail.</p>

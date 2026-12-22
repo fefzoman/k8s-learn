@@ -56,6 +56,33 @@
 <p>Walk a failure: request A arrives, the API inserts input and commits, then its Pod dies before sending the response. The producer times out and cannot infer whether commit happened. A retry goes to B; the unique constraint prevents a new input. B returns the contract's replay response after checking equal content. If the first transaction had rolled back, B can insert it. A duplicate delivery is normal; exactly one committed row per ID within a tested database boundary is a defensible effect, not exactly-once scheduling, network delivery or arbitrary external effects.</p>
 <h3 id="claim-commit">Work acquisition and completion</h3>
 <p>Use transactions for the worker's claim and completion. One option for small bounded work is to lock a pending row in a database transaction, compute, insert the unique output and mark input complete in the same transaction. Concurrent workers can choose distinct unlocked rows with a suitable PostgreSQL locking query. If a worker dies before commit, its changes roll back and the lock is released when the connection ends; if it dies after commit, replay sees completion and the uniqueness constraint protects against duplication. Avoid holding long database locks for expensive computation. Another design uses a time-limited lease, ownership/fencing token and explicit retry state, and checks ownership before commit; leases alone can expire while a slow worker still runs. If publishing externally, atomically record a durable outbox entry with the transaction, and make the receiver deduplicate; a network send is not part of the database transaction.</p>
+<figure class="lesson-diagram vector-figure" data-object="topology" data-source="fig-worker-commit-fork" aria-labelledby="fig-worker-commit-fork-heading">
+  <strong class="diagram-title obj-label" id="fig-worker-commit-fork-heading">What survives depends on which side of commit the worker dies</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-worker-commit-fork-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 217" width="600" height="217" role="img" aria-labelledby="fig-worker-commit-fork-title fig-worker-commit-fork-desc" style="--obj-svg-min:570px;max-width:600px">
+    <title id="fig-worker-commit-fork-title">What survives depends on which side of commit the worker dies</title>
+    <desc id="fig-worker-commit-fork-desc">A worker claims a pending input in a transaction. Death before commit rolls back the output and completion changes. Death after commit leaves the output and completed state visible to replay.</desc>
+    <defs><marker id="fig-worker-commit-fork-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+    <rect class="v-core" x="145" y="6" width="310" height="56" rx="9"/>
+    <text class="v-label" x="157" y="29" text-anchor="start">Worker has locked the input</text>
+    <text class="v-small" x="157" y="49" text-anchor="start">Output + completion in one transaction</text>
+    <path class="edge" d="M300 62 V92 H147 V115" marker-end="url(#fig-worker-commit-fork-arrow)"/>
+    <path class="edge" d="M300 92 H453 V115" marker-end="url(#fig-worker-commit-fork-arrow)"/>
+    <text class="v-mono" x="157" y="84" text-anchor="start">worker dies</text>
+    <text class="v-mono" x="443" y="84" text-anchor="end">worker dies</text>
+    <rect class="v-panel" x="6" y="116" width="282" height="91" rx="9"/>
+    <text class="v-label" x="18" y="139" text-anchor="start">Before commit</text>
+    <text class="v-small" x="18" y="159" text-anchor="start">Rollback; row is retryable</text>
+    <text class="v-small" x="18" y="178" text-anchor="start">No durable output from this attempt</text>
+    <rect class="v-core" x="312" y="116" width="282" height="91" rx="9"/>
+    <text class="v-label" x="324" y="139" text-anchor="start">After commit</text>
+    <text class="v-small" x="324" y="159" text-anchor="start">Output and completion persist</text>
+    <text class="v-small" x="324" y="178" text-anchor="start">Replay sees completed state</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll horizontally to see the full figure.</p>
+  <figcaption>Output and completion belong in the same transaction, so a retry sees a coherent state.</figcaption>
+</figure>
 <p>With IDs A, B and C, inputs committed at t=0, an API restart after returning A, a worker restart before B's commit, and a duplicate of C, expect three inputs and three outputs after recovery, not five. Query both tables by ID, compare expected normalized amounts, and record rows older than the backlog target. Use exact decimal semantics for money-like amounts rather than floating point. Version input/output schema compatibly across the <a href="../../control-loop/deployments/index.html#release-model">rolling upgrade window</a>; do not make old and new workers disagree about a deduplication key.</p>
 <h3 id="slo">Availability, access and recovery</h3>
 <p>The API Deployment should be interchangeable and expose liveness independent of a database outage if restart won't fix it. Readiness should reflect whether useful requests can be served; backlog age and input acceptance are separate signals. The worker needs database access but may not need any Kubernetes API token (<a href="../../workload-operations/identity-and-access/index.html#grant">Lesson 08</a>); runtime configuration from <a href="../../control-loop/pod-lifecycle/index.html#configuration">Lesson 03</a> must not conflate startup env and file reload. The database uses the <a href="../../networking-storage/persistent-storage/index.html#ordered-identity">StatefulSet/PVC path</a>; a single database with durable storage survives a Pod replacement in the tested topology, not necessarily node or disk loss. Replication, backups and failover require independent design. Use named resources, bounded retries with backoff, and controlled <a href="../../networking-storage/network-policy/index.html#peer-logic">network paths</a>. Start with the simplest database topology that meets the measured requirement; production HA raises operational cost, replica lag and consistency questions.</p>

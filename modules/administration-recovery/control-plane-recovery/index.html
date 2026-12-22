@@ -11,6 +11,31 @@
 <p>Redundant <a href="../node-lifecycle-and-upgrades/index.html#bootstrap">API servers</a> let a cluster survive an endpoint failure, but API replicas still need a trustworthy shared history. If two partitions independently accepted conflicting desired-state writes, they could both believe they owned the same workload. etcd maintains a replicated ordered log with majority agreement. Availability means being able to make safe progress, not accepting writes on every surviving machine.</p>
 <h3 id="majority">Quorum and leadership</h3>
 <p>etcd stores Kubernetes API state, not application files or database rows. In Raft, a leader accepts proposals and replicates log entries to followers. A majority is needed to elect a leader and commit new writes under the protocol. Terms number leadership epochs; a member isolated from a majority cannot safely commit changes. Elections create brief interruptions even when a new majority is reachable. The Kubernetes scheduler and controller manager also commonly use API Lease-based leader election to select active instances. Those leases depend on the API/datastore; they are not the etcd Raft election.</p>
+<figure class="lesson-diagram vector-figure" data-object="custom" data-source="fig-quorum-partition" aria-labelledby="fig-quorum-partition-heading">
+  <strong class="diagram-title obj-label" id="fig-quorum-partition-heading">A partition splits reachability, not the voting threshold</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-quorum-partition-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 151" width="600" height="151" role="img" aria-labelledby="fig-quorum-partition-title fig-quorum-partition-desc" style="--obj-svg-min:570px;max-width:600px">
+    <title id="fig-quorum-partition-title">A partition splits reachability, not the voting threshold</title>
+    <desc id="fig-quorum-partition-desc">With three voters and a two-versus-one partition, two connected voters can elect a leader and commit, while a single isolated voter cannot commit.</desc>
+    <rect class="v-core" x="7" y="8" width="351" height="128" rx="5"/>
+    <text class="v-tag" x="20" y="31" text-anchor="start">CONNECTED · MAJORITY OF 2</text>
+    <rect class="v-panel" x="19" y="49" width="144" height="65" rx="9"/>
+    <text class="v-label" x="31" y="72" text-anchor="start">Voter A</text>
+    <text class="v-small" x="31" y="92" text-anchor="start">Example leader</text>
+    <rect class="v-panel" x="201" y="49" width="144" height="65" rx="9"/>
+    <text class="v-label" x="213" y="72" text-anchor="start">Voter B</text>
+    <text class="v-small" x="213" y="92" text-anchor="start">Replicates log</text>
+    <path class="v-wire" d="M163 83 H201"/>
+    <path class="v-boundary" d="M379 8 V135"/>
+    <rect class="v-focus" x="403" y="49" width="189" height="66" rx="9"/>
+    <text class="v-label" x="415" y="72" text-anchor="start">Voter C</text>
+    <text class="v-small" x="415" y="92" text-anchor="start">Cannot commit alone</text>
+    <text class="v-tag" x="403" y="31" text-anchor="start">ISOLATED · 1 OF 3</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll horizontally to see the full figure.</p>
+  <figcaption>An API endpoint can still be unavailable if it points only at the isolated machine.</figcaption>
+</figure>
 <div class="table-scroll"><table><caption>Quorum is floor(configured voting members / 2) + 1</caption><thead><tr><th scope="col">Voting members</th><th scope="col">Required</th><th scope="col">Tolerable losses with remaining connectivity</th></tr></thead><tbody>
 <tr><th scope="row">1</th><td>1</td><td>0</td></tr><tr><th scope="row">3</th><td>2</td><td>1; 2/1 partition favors the two</td></tr><tr><th scope="row">4</th><td>3</td><td>1; a 2/2 partition cannot commit</td></tr><tr><th scope="row">5</th><td>3</td><td>2; 3/2 partition favors the three</td></tr>
 </tbody></table></div>
@@ -20,6 +45,27 @@
 <p>Think of three members as three copies of one order book, not as three independent writers. If links fail between A and B+C, A can retain previously applied data but cannot commit a new update alone. B and C can elect a leader and commit once healthy communication is established. A read with serializable consistency can return stale data from a local member; a successful linearizable read or committed write tests a stronger boundary. Compare member list (configuration), endpoint status (a responding member's term/leader/index), and a sanctioned write followed by a linearizable read (progress). Restore connectivity before replacing state; otherwise recovery risks creating competing histories.</p>
 <h3 id="restore">A restore is a different cluster history</h3>
 <p>Record RPO (acceptable data loss, in time or transactions) and RTO (acceptable time to restore business service). Snapshots every 15 minutes give a theoretical RPO of about 15 minutes if all copies and intervals work; a failed snapshot or delayed offsite upload extends that gap. RTO includes diagnosis, artifact access, restore, controller resync and service checks, not just writing a file. Encrypt and tightly restrict snapshot access because API state can contain credential material. Back up PKI, encryption configuration, manifests and application databases separately. Verify restoration without exposing or copying lab credentials into evidence.</p>
+<figure class="lesson-diagram vector-figure" data-object="custom" data-source="fig-snapshot-clock" aria-labelledby="fig-snapshot-clock-heading">
+  <strong class="diagram-title obj-label" id="fig-snapshot-clock-heading">The snapshot age and outage duration are different clocks</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-snapshot-clock-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 158" width="600" height="158" role="img" aria-labelledby="fig-snapshot-clock-title fig-snapshot-clock-desc" style="--obj-svg-min:570px;max-width:600px">
+    <title id="fig-snapshot-clock-title">The snapshot age and outage duration are different clocks</title>
+    <desc id="fig-snapshot-clock-desc">The last verified snapshot precedes failure. The gap before failure is the possible loss window; the time from failure until service is verified is the recovery duration.</desc>
+    <path class="v-wire" d="M83 64 H540"/>
+    <circle class="v-accent" cx="83" cy="64" r="5"/>
+    <circle class="v-accent" cx="294" cy="64" r="5"/>
+    <circle class="v-accent" cx="540" cy="64" r="5"/>
+    <text class="v-small" x="83" y="41" text-anchor="middle">Verified snapshot</text>
+    <text class="v-small" x="294" y="41" text-anchor="middle">Failure</text>
+    <text class="v-small" x="540" y="41" text-anchor="middle">Service verified</text>
+    <path class="v-wire" d="M83 78 V97 H294 V78 M294 102 V125 H540 V102"/>
+    <text class="v-small" x="188" y="120" text-anchor="middle">Possible loss window</text>
+    <text class="v-small" x="417" y="148" text-anchor="middle">Service recovery time</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll horizontally to see the full figure.</p>
+  <figcaption>The drawing is schematic. Use the last verified recoverable copy, not the planned backup schedule, to estimate potential data loss.</figcaption>
+</figure>
 <p>For this lab use only a throwaway standalone instance bound to loopback, not a cluster member. Consult the linked recovery guide matching installed etcd. With etcd v3.6, <code>etcdctl</code> talks to the running endpoint, and <code>etcdutl</code> inspects or restores the snapshot file. Example commands assume an already running isolated plaintext lab endpoint on port 12379 and an unused restore directory. Never run them against an existing cluster or reuse a live data directory.</p>
 <pre><code class="language-sh">etcdctl --endpoints=http://127.0.0.1:12379 put /demo/marker verified
 etcdctl --endpoints=http://127.0.0.1:12379 snapshot save demo.db

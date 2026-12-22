@@ -44,6 +44,40 @@ spec:
 <p>Suppose a quota was relaxed to restore a release and the new Pods still do not run. The first error was real, but now the live Pods show <code>FailedScheduling: Insufficient cpu</code>. Inspect admitted requests, not just the source file: the LimitRange may have added defaults, or a copied limit may have supplied a request. Calculate headroom node by node, with surge and topology constraints. If requests reflect measured need, add feasible capacity; if inflated, lower them based on measurement rather than forcing placement. Verify the UID becomes bound or that a corrected rollout replaces it, and measure latency under load. A separate 32Mi memory-limit experiment must remain bounded and use a known allocation that touches pages; allocating virtual address space without backing memory may not cause the expected failure.</p>
 <h3 id="feedback">Scaling the web workload without confusing demand and supply</h3>
 <p>The web Deployment and Service stay unchanged in purpose. First give every participating container a meaningful CPU request and establish that resource metrics exist. The kubelet exposes resource metrics; Metrics Server collects node/container measurements and serves the aggregated <code>metrics.k8s.io</code> API. <code>kubectl top pod --containers</code> reads that recent snapshot, not historical peak usage or a complete monitoring system. On a dedicated Minikube profile enable the Metrics Server addon if needed and wait until <code>top</code> works. The HPA controller periodically reads metrics and the target's scale subresource, computes a recommendation and writes a replica count. The Deployment, ReplicaSet, scheduler and kubelets then converge independently. For load work use a CPU-sensitive HTTP handler or the official CPU demo: a cached nginx page may not generate meaningful demand with a small generator.</p>
+<figure class="lesson-diagram vector-figure" data-object="topology" data-source="fig-demand-supply" aria-labelledby="fig-demand-supply-heading">
+  <strong class="diagram-title obj-label" id="fig-demand-supply-heading">Replica demand and node capacity change separately</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-demand-supply-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 222" width="600" height="222" role="img" aria-labelledby="fig-demand-supply-title fig-demand-supply-desc" style="--obj-svg-min:570px;max-width:600px">
+    <title id="fig-demand-supply-title">Replica demand and node capacity change separately</title>
+    <desc id="fig-demand-supply-desc">HPA reads resource metrics and changes the desired replica count. The scheduler binds the Pods that fit; an enabled node autoscaler can react to unschedulable Pods by adding capacity.</desc>
+    <defs><marker id="fig-demand-supply-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker><marker id="fig-demand-supply-change" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="v-accent" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+    <rect class="v-panel" x="7" y="8" width="169" height="65" rx="9"/>
+    <text class="v-label" x="19" y="31" text-anchor="start">CPU metrics</text>
+    <text class="v-small" x="19" y="51" text-anchor="start">Usage vs requests</text>
+    <rect class="v-core" x="216" y="8" width="174" height="65" rx="9"/>
+    <text class="v-label" x="228" y="31" text-anchor="start">HPA</text>
+    <text class="v-small" x="228" y="51" text-anchor="start">Desired replicas</text>
+    <rect class="v-panel" x="432" y="8" width="161" height="65" rx="9"/>
+    <text class="v-label" x="444" y="31" text-anchor="start">New Pods</text>
+    <text class="v-small" x="444" y="51" text-anchor="start">Need placement</text>
+    <path class="edge" d="M176 40 H215" marker-end="url(#fig-demand-supply-arrow)"/>
+    <path class="edge" d="M390 40 H431" marker-end="url(#fig-demand-supply-arrow)"/>
+    <path class="edge" d="M512 73 V129" marker-end="url(#fig-demand-supply-arrow)"/>
+    <rect class="v-panel" x="432" y="130" width="161" height="73" rx="9"/>
+    <text class="v-label" x="444" y="153" text-anchor="start">Scheduler</text>
+    <text class="v-small" x="444" y="173" text-anchor="start">Bind where feasible</text>
+    <rect class="v-panel" x="7" y="130" width="226" height="73" rx="9"/>
+    <text class="v-label" x="19" y="153" text-anchor="start">Node autoscaler</text>
+    <text class="v-small" x="19" y="173" text-anchor="start">Adds capacity if enabled</text>
+    <path class="v-route" d="M432 149 H234" marker-end="url(#fig-demand-supply-change)"/>
+    <text class="v-mono" x="341" y="141" text-anchor="middle">unschedulable</text>
+    <path class="edge" d="M233 181 H431" marker-end="url(#fig-demand-supply-arrow)"/>
+    <text class="v-mono" x="341" y="175" text-anchor="middle">new capacity</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll horizontally to see the full figure.</p>
+  <figcaption>More desired replicas are not more running replicas. Node scaling needs an eligible node group and compatible constraints.</figcaption>
+</figure>
 <pre><code class="language-yaml">apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
@@ -81,6 +115,34 @@ ScalingActive True    ValidMetricFound</code></pre>
 <p>Autoscaling adds lag (metric sample → recommendation → placement → pull → startup). Minimum spare capacity and latency/queue alarms protect against spikes faster than that pipeline. CPU utilization is a poor signal for backends blocked on a database; queue depth and age often serve the later batch worker better, with bounded concurrency to protect storage. VPA is a separate component that recommends or changes requests (sometimes via replacement, depending on mode and version); changing requests changes HPA's utilization denominator. Cluster autoscaling reacts to eligible unschedulable workloads by changing node capacity through a supported provider; it cannot satisfy arbitrary selectors or exceed provider limits. Minikube does not automatically buy nodes when HPA increases replicas.</p>
 <h3 id="capacity-case">Work a demand and placement budget together</h3>
 <p>Assume the web response-time target was met at 60% CPU utilization with 250m per Pod and a replica minimum of two. A batch imports enough records to create 540m actual web demand. The target CPU per ready copy is 0.60 × 250m = 150m; the uncomplicated replica goal is ceil(540/150) = 4. On a two-node lab each node has 1000m allocatable and unrelated workloads request 600m. Each node can fit one 250m copy and leaves 150m, not enough for a third copy although the combined leftover is 300m. Four replicas require four fitting placements or reorganized reservations, and a rollout with surge 1 can require a fifth. If a same-zone constraint prevents one placement, changing HPA maximum does not reshape that capacity. If your budget only covers two eligible copies, choose an explicit load limit and alert or change infrastructure, not a misleading four-replica target.</p>
+<figure class="lesson-diagram vector-figure" data-object="custom" data-source="fig-cpu-packing" aria-labelledby="fig-cpu-packing-heading">
+  <strong class="diagram-title obj-label" id="fig-cpu-packing-heading">400m free per node fits one 250m web Pod</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-cpu-packing-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 200" width="600" height="200" role="img" aria-labelledby="fig-cpu-packing-title fig-cpu-packing-desc" style="--obj-svg-min:570px;max-width:600px">
+    <title id="fig-cpu-packing-title">400m free per node fits one 250m web Pod</title>
+    <desc id="fig-cpu-packing-desc">Each 1000m node has 600m assigned, one 250m web Pod, and 150m left. Two nodes fit two web replicas, even when HPA asks for four.</desc>
+    <text class="v-tag" x="10" y="22" text-anchor="start">ALLOCATABLE / NODE · 1000M</text>
+    <text class="v-label" x="12" y="66" text-anchor="start">Node A</text>
+    <rect class="v-panel" x="95" y="39" width="294" height="41" rx="5"/>
+    <rect class="v-core" x="389" y="39" width="122.5" height="41" rx="5"/>
+    <rect class="v-focus" x="511.5" y="39" width="73.5" height="41" rx="5"/>
+    <text class="v-small" x="111" y="66" text-anchor="start">Other requests · 600m</text>
+    <text class="v-small" x="402" y="66" text-anchor="start">Web · 250m</text>
+    <text class="v-small" x="523" y="66" text-anchor="start">150m</text>
+    <text class="v-label" x="12" y="119" text-anchor="start">Node B</text>
+    <rect class="v-panel" x="95" y="92" width="294" height="41" rx="5"/>
+    <rect class="v-core" x="389" y="92" width="122.5" height="41" rx="5"/>
+    <rect class="v-focus" x="511.5" y="92" width="73.5" height="41" rx="5"/>
+    <text class="v-small" x="111" y="119" text-anchor="start">Other requests · 600m</text>
+    <text class="v-small" x="402" y="119" text-anchor="start">Web · 250m</text>
+    <text class="v-small" x="523" y="119" text-anchor="start">150m</text>
+    <path class="v-wire" d="M95 147 V156 H585 V147"/>
+    <text class="v-small" x="340" y="181" text-anchor="middle">Four desired · two fit</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll horizontally to see the full figure.</p>
+  <figcaption>The remaining 150m on each node cannot be pooled to schedule another 250m Pod.</figcaption>
+</figure>
 <p>Now suppose you reduce requests to 125m without changing actual demand. Two copies can fit per node, but the target CPU per copy falls to 75m. HPA could recommend ceil(540/75) = 8 before the four-replica ceiling; live utilization remains well above target. The replicas also get less CPU weight under contention where it matters. This is why “shrink the request to fix Pending” must be justified by workload measurement and service goals. If throttling rather than placement is the issue, compare cgroup CPU throttled time and request latency, not merely utilization percentage; limit changes alter CPU bandwidth, not the scheduler's committed requests.</p>
 <p>A missing reading can make the reported utilization and the actual scale decision differ. For example, three 250m replicas with a very high reading on two and one missing don't necessarily scale exactly as <code>3 × reportedPercent / target</code> suggests. The controller recalculates movement conservatively for missing/not-ready Pods and can cancel a reversal or small recommendation; stabilization and scaling policies act after metric estimation. Read HPA conditions and events, current/desired replicas, the configured behavior, and metrics freshness as a time series. A slow load generator or a bottleneck in its own request rate might never drive the intended CPU; confirm bounded but sustained load with independent request measures. Verification should show a sample before load, under load and after stopping it, not a lucky high percentage.</p>
 <p>For the missing sample, make the numbers precise: two of three equal-request Pods report 90% and the target is 60%. Naively <code>ceil(3 × 90/60)</code> suggests five; for a CPU scale-up with an eligible missing metric, the controller assumes that Pod consumes zero, giving 60% across the three and canceling the increase. For CPU utilization scale-down, the <a href="https://github.com/kubernetes/kubernetes/blob/v1.35.1/pkg/controller/podautoscaler/replica_calculator.go">v1.35.1 replica calculator</a> substitutes the larger of 100% of request and the utilization target for a missing Pod. That implementation detail is more specific than the general algorithm summary. The reported average does not include those conservative adjustments. Check whether you have a sample at all and whether the target scale can be read, then check stabilization and max bounds; a non-movement can be a correct controller decision. See the <a href="https://v1-35.docs.kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/">version-matched HPA algorithm</a>.</p>

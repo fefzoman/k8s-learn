@@ -68,6 +68,31 @@ python3 -m http.server 18080 --bind 127.0.0.1 --directory "$site"</code></pre>
 <p>For the Docker driver setup, try the packaged nginx process directly before asking Kubernetes to run it. With your authorized local Docker daemon, <code>docker run --rm --name textbook-web -p 127.0.0.1:18081:80 nginx:alpine</code> publishes a host loopback port to the container port. From another terminal, <code>curl -i http://127.0.0.1:18081/</code> proves the published path. <code>docker exec textbook-web cat /proc/1/comm</code> reads from its Linux process view, while <code>docker inspect --format '{{.Image}}' textbook-web</code> reports the local image ID, not necessarily the registry manifest digest. Stop only this disposable container with <code>docker stop textbook-web</code>. If the port/name is already occupied, choose an unused one; do not stop unrelated containers. Kubernetes will replace the Docker CLI's startup instruction with a Pod spec; it won't automatically publish the Pod's port to the host.</p>
 <h3 id="process-tree">Observe one execution from image bytes to exit</h3>
 <p>An executable file contains instructions and loader metadata; it is not yet a process. A shell can create a child and the child can <code>exec</code> an executable, replacing its program, not its PID. The kernel sets up a virtual address space (the process's own map of code, stack and working memory), schedules its threads on CPUs, and records a parent. For a packaged nginx, containerd prepares the mounted image view, runc starts the command under configured namespaces and cgroups, and the kernel executes the same kind of Linux process as any other. The layers don't run: they supply files. On macOS follow these scopes in order: Mac terminal and Docker client → Docker Desktop Linux VM and daemon → Docker-created Minikube node → CRI-created application container → nginx process. Nodes in that VM share its kernel; their Pod processes need not share the same PID numbering, filesystem mounts or network interfaces. CPU and memory capacity are ultimately shared, with separate accounting and limits.</p>
+<figure class="lesson-diagram vector-figure" data-object="topology" data-source="fig-exec-same-pid" aria-labelledby="fig-exec-same-pid-heading">
+  <strong class="diagram-title obj-label" id="fig-exec-same-pid-heading">exec replaces the program, not the PID</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-exec-same-pid-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 206" width="600" height="206" role="img" aria-labelledby="fig-exec-same-pid-title fig-exec-same-pid-desc" style="--obj-svg-min:570px;max-width:600px">
+    <title id="fig-exec-same-pid-title">exec replaces the program, not the PID</title>
+    <desc id="fig-exec-same-pid-desc">The parent shell creates a child. The child starts as a shell and exec replaces its program with nginx under the same illustrative PID. The parent remains separate.</desc>
+    <defs><marker id="fig-exec-same-pid-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker><marker id="fig-exec-same-pid-change" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="v-accent" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+    <rect class="v-core" x="7" y="8" width="175" height="56" rx="9"/>
+    <text class="v-label" x="19" y="31" text-anchor="start">Parent shell</text>
+    <text class="v-small" x="19" y="51" text-anchor="start">PID 810</text>
+    <path class="edge" d="M95 64 V113" marker-end="url(#fig-exec-same-pid-arrow)"/>
+    <text class="v-mono" x="105" y="93" text-anchor="start">creates child</text>
+    <rect class="v-panel" x="7" y="114" width="175" height="78" rx="9"/>
+    <text class="v-label" x="19" y="137" text-anchor="start">Child shell</text>
+    <text class="v-small" x="19" y="157" text-anchor="start">PID 811</text>
+    <path class="v-route" d="M182 153 H397" marker-end="url(#fig-exec-same-pid-change)"/>
+    <text class="v-mono" x="285" y="143" text-anchor="middle">exec nginx</text>
+    <rect class="v-core" x="398" y="114" width="194" height="78" rx="9"/>
+    <text class="v-label" x="410" y="137" text-anchor="start">nginx</text>
+    <text class="v-small" x="410" y="157" text-anchor="start">PID 811</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll horizontally to see the full figure.</p>
+  <figcaption>This is the identity model behind a shell launching an executable, not a literal nginx worker tree.</figcaption>
+</figure>
 <p>On the disposable Pod in the next section, inspect <code>/proc/1/status</code> and list <code>ps</code> from <code>kubectl exec</code>; compare the master and worker's PID and PPID. nginx starts workers as children; an exec diagnostic process is another task and is not the server. Illustrative tree: nginx master PID 1, worker PID 29, PPID 1. On the disposable node an authorized <code>crictl ps</code> lists runtime container identities, not those PIDs; comparing node and container process views can expose different PID numbers for the same task. Compare the Pod IP, node IP and host-published port separately.</p>
 <p>In two disposable BusyBox test Pods with restart policy Never, run a PID 1 shell that traps TERM, logs <code>draining</code>, and exits 0 after a short wait loop. Send TERM to PID 1 using <code>exec</code> only in the first Pod; for the forced comparison use an approved runtime stop with zero timeout on the second disposable container, not on the node itself. Collect logs and terminated state before deleting both. Linux's namespace PID 1 has special signal rules; do not compare by assuming an in-namespace process can kill it with SIGKILL. A graceful path can print the checkpoint and exit 0; a forced kill cannot run the handler and commonly reports 137. Compare process exit and completed request/output separately: neither the exit code nor the handler proves durable work. An image can specify a different stop signal; review your workload's shutdown contract before choosing the grace period.</p>
 <h3 id="first-request">Predict a first request</h3>

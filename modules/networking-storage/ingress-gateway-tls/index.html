@@ -114,6 +114,35 @@ spec:
 <p>Operating a shared proxy centralizes certificate renewal and routing controls but also shares capacity and failure domains. Reserve resources, measure upstream errors separately from certificate failures, isolate high-risk routes with separate listeners or Gateways, rotate certificates with overlap and test the chain from a real client. A successful loopback Minikube test is not validation of public load balancer behavior.</p>
 <h3 id="tls-checks">Separate certificate choice, trust, and routing</h3>
 <p>Assume HTTPS is forwarded from loopback 8443 to the ingress controller. A correct leaf certificate has SAN <code>ingest.test</code>, chains to the test CA, and is currently valid. The Ingress points to Secret <code>ingest-tls</code>. If the Secret is in the wrong namespace or does not match the configured hostname, controller reconciliation can leave a default certificate on the listener. A client request reaches the TCP port but cannot complete normal TLS verification. This is not upstream 502: no HTTP request got to the proxy yet. Compare the requested SNI, the served leaf's SAN and chain (use only the public certificate), and the Ingress events/status. Correct the namespace-local reference or reissue with the right identity; preserve the key in authorized local handling. Verify with the same explicit CA and hostname, then request an unrelated hostname and establish it does not obtain the expected service identity. The test CA is a lab trust anchor, not a browser-wide change.</p>
+<figure class="lesson-diagram vector-figure" data-object="topology" data-source="fig-tls-before-http" aria-labelledby="fig-tls-before-http-heading">
+  <strong class="diagram-title obj-label" id="fig-tls-before-http-heading">A wrong certificate stops the request before routing</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-tls-before-http-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 239" width="600" height="239" role="img" aria-labelledby="fig-tls-before-http-title fig-tls-before-http-desc" style="--obj-svg-min:570px;max-width:600px">
+    <title id="fig-tls-before-http-title">A wrong certificate stops the request before routing</title>
+    <desc id="fig-tls-before-http-desc">TCP reaches the listener. If the served certificate fails verification for ingest.test, the client stops without sending the HTTP request. If verification passes, the client can send HTTP and the proxy can route it.</desc>
+    <defs><marker id="fig-tls-before-http-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker><marker id="fig-tls-before-http-change" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="v-accent" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+    <rect class="v-panel" x="7" y="7" width="182" height="67" rx="9"/>
+    <text class="v-label" x="19" y="30" text-anchor="start">TCP connected</text>
+    <text class="v-small" x="19" y="50" text-anchor="start">Listener :8443</text>
+    <path class="edge" d="M189 40 H254" marker-end="url(#fig-tls-before-http-arrow)"/>
+    <rect class="v-core" x="255" y="7" width="338" height="67" rx="9"/>
+    <text class="v-label" x="267" y="30" text-anchor="start">TLS name and trust</text>
+    <text class="v-small" x="267" y="50" text-anchor="start">Expected DNS name: ingest.test</text>
+    <path class="v-route" d="M330 74 V113 H148 V151" marker-end="url(#fig-tls-before-http-change)"/>
+    <path class="edge" d="M512 74 V151" marker-end="url(#fig-tls-before-http-arrow)"/>
+    <text class="v-mono" x="162" y="106" text-anchor="start">verification fails</text>
+    <text class="v-mono" x="508" y="127" text-anchor="end">passes</text>
+    <rect class="v-focus" x="7" y="152" width="280" height="71" rx="9"/>
+    <text class="v-label" x="19" y="175" text-anchor="start">Stop before HTTP</text>
+    <text class="v-small" x="19" y="195" text-anchor="start">No routed request</text>
+    <rect class="v-panel" x="384" y="152" width="209" height="71" rx="9"/>
+    <text class="v-label" x="396" y="175" text-anchor="start">HTTP host/path</text>
+    <text class="v-small" x="396" y="195" text-anchor="start">Then select a route</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll horizontally to see the full figure.</p>
+  <figcaption>A certificate verification failure is earlier than an upstream 502.</figcaption>
+</figure>
 <div class="table-scroll"><table><caption>Inspect from outside in, without turning off verification</caption><thead><tr><th scope="col">Symptom</th><th scope="col">Discriminating evidence</th><th scope="col">Likely boundary</th></tr></thead><tbody>
 <tr><th scope="row">TCP cannot connect</th><td>Known loopback port-forward state and controller Service/listener port</td><td>Transport, local driver or listener</td></tr>
 <tr><th scope="row">Certificate trusted but name mismatched</th><td>Served SAN vs requested hostname/SNI</td><td>Wrong certificate or wrong virtual listener</td></tr>

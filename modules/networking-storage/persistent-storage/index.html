@@ -58,6 +58,35 @@
 <p>Trace a single append. An application opens <code>/data/ledger</code>; the kernel walks its mount table and directory tree, checks access, and gives the process a <strong>file descriptor</strong> (a small handle for the open file). Writes go through that handle into the selected filesystem; successful writes may still be buffered. Use the database's supported commit and recovery guarantees, not a successful <code>write</code> alone, to reason about crash durability. The same path with no volume mount instead resolves inside the container's writable layer. Mounting a claim there changes pathname lookup, not the application's code or existing ownership of the volume.</p>
 <h3 id="ordered-identity">Durable storage for a population with identities</h3>
 <p>A Deployment can use a claim if its replicas and driver support the sharing model. If peers need distinct volumes and stable identities, a StatefulSet gives ordinal names and a PVC per template per ordinal. The headless Service lets clients address particular peers. The example writes distinct inspection markers in the lab; two BusyBox copies do not form a database, and two PostgreSQL processes on separate volumes do not replicate without a database protocol.</p>
+<figure class="lesson-diagram vector-figure" data-object="topology" data-source="fig-ordinal-volume-map" aria-labelledby="fig-ordinal-volume-map-heading">
+  <strong class="diagram-title obj-label" id="fig-ordinal-volume-map-heading">Ordinal identity keeps separate claims</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-ordinal-volume-map-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 230" width="600" height="230" role="img" aria-labelledby="fig-ordinal-volume-map-title fig-ordinal-volume-map-desc" style="--obj-svg-min:570px;max-width:600px">
+    <title id="fig-ordinal-volume-map-title">Ordinal identity keeps separate claims</title>
+    <desc id="fig-ordinal-volume-map-desc">A headless Service addresses each peer. The StatefulSet creates ledger-0 and ledger-1, and each mounts the PVC named for that ordinal.</desc>
+    <defs><marker id="fig-ordinal-volume-map-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+    <rect class="v-core" x="182" y="6" width="237" height="56" rx="9"/>
+    <text class="v-label" x="194" y="29" text-anchor="start">Headless Service</text>
+    <text class="v-small" x="194" y="49" text-anchor="start">Reach peers by their names</text>
+    <path class="edge" d="M247 62 V78 H147 V104" marker-end="url(#fig-ordinal-volume-map-arrow)"/>
+    <path class="edge" d="M352 62 V78 H453 V104" marker-end="url(#fig-ordinal-volume-map-arrow)"/>
+    <rect class="v-panel" x="51" y="105" width="192" height="42" rx="9"/>
+    <text class="v-label" x="63" y="128" text-anchor="start">ledger-0</text>
+    <rect class="v-panel" x="357" y="105" width="192" height="42" rx="9"/>
+    <text class="v-label" x="369" y="128" text-anchor="start">ledger-1</text>
+    <path class="edge" d="M147 147 V177" marker-end="url(#fig-ordinal-volume-map-arrow)"/>
+    <path class="edge" d="M453 147 V177" marker-end="url(#fig-ordinal-volume-map-arrow)"/>
+    <text class="v-mono" x="156" y="167" text-anchor="start">mounts</text>
+    <text class="v-mono" x="462" y="167" text-anchor="start">mounts</text>
+    <rect class="v-core" x="7" y="178" width="280" height="42" rx="9"/>
+    <text class="v-label" x="19" y="201" text-anchor="start">records-ledger-0</text>
+    <rect class="v-core" x="313" y="178" width="280" height="42" rx="9"/>
+    <text class="v-label" x="325" y="201" text-anchor="start">records-ledger-1</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll horizontally to see the full figure.</p>
+  <figcaption>Per-ordinal storage is not replication between peers.</figcaption>
+</figure>
 <pre><code class="language-yaml">apiVersion: v1
 kind: Service
 metadata:

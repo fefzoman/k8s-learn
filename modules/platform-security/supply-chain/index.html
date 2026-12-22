@@ -91,6 +91,33 @@ spec:
 <p>The build verifier accepts a local archive; the newly created Deployment never has a Pod. Inspect ReplicaSet events before blaming IMAGE pull: an illustrative <code>FailedCreate</code> naming the policy means the Pod was rejected before the runtime. Check all container lists, not just the app container: the init helper can carry a tag-only name. Correct the approved init reference and server dry-run a template Pod in the bound namespace. Verify that an allowed digest-shaped reference succeeds, a tag or prefix lookalike fails, and an inappropriate init image fails even with a valid app image. No image pull is needed for this syntax test. For a real release follow with actual pull, signature verification and HTTP rollout evidence. If the first failure is ImagePullBackOff instead, admission already accepted the object: check registry reachability, authorization and whether that digest exists.</p>
 <h3 id="artifact-ledger">Follow the digest, not the tag</h3>
 <p>Suppose two builds of the same tiny status endpoint return the same marker. Build A retains its compiler and package manager; B copies the same executable into a minimal runtime with the CA roots it needs. Pin inputs and compare both on the same architecture. For each built result record the immutable manifest identity, build source revision, builder identity, platform, and the inventory/scanner output for that artifact. An SBOM reporting “compiler present” in A but absent in B supports the smaller surface claim; it cannot establish that the endpoint can still make a verified TLS connection. Test that independently.</p>
+<figure class="lesson-diagram vector-figure" data-object="topology" data-source="fig-platform-evidence-split" aria-labelledby="fig-platform-evidence-split-heading">
+  <strong class="diagram-title obj-label" id="fig-platform-evidence-split-heading">An amd64 scan does not cover the arm64 manifest</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="fig-platform-evidence-split-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 220" width="600" height="220" role="img" aria-labelledby="fig-platform-evidence-split-title fig-platform-evidence-split-desc" style="--obj-svg-min:570px;max-width:600px">
+    <title id="fig-platform-evidence-split-title">An amd64 scan does not cover the arm64 manifest</title>
+    <desc id="fig-platform-evidence-split-desc">The image index points to platform-specific manifests. Each platform has its own digest and needs evidence tied to that digest. Evidence shown only for amd64 does not cover arm64.</desc>
+    <defs><marker id="fig-platform-evidence-split-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+    <rect class="v-core" x="178" y="7" width="244" height="60" rx="9"/>
+    <text class="v-label" x="190" y="30" text-anchor="start">Registry image index</text>
+    <text class="v-small" x="190" y="50" text-anchor="start">One multi-platform reference</text>
+    <path class="edge" d="M240 67 V87 H147 V109" marker-end="url(#fig-platform-evidence-split-arrow)"/>
+    <path class="edge" d="M360 67 V87 H453 V109" marker-end="url(#fig-platform-evidence-split-arrow)"/>
+    <rect class="v-panel" x="7" y="110" width="280" height="61" rx="9"/>
+    <text class="v-label" x="19" y="133" text-anchor="start">amd64 manifest</text>
+    <text class="v-small" x="19" y="153" text-anchor="start">Digest A</text>
+    <rect class="v-panel" x="313" y="110" width="280" height="61" rx="9"/>
+    <text class="v-label" x="325" y="133" text-anchor="start">arm64 manifest</text>
+    <text class="v-small" x="325" y="153" text-anchor="start">Digest B</text>
+    <path class="edge" d="M147 171 V190" marker-end="url(#fig-platform-evidence-split-arrow)"/>
+    <path class="v-boundary" d="M453 171 V190"/>
+    <text class="v-small" x="147" y="208" text-anchor="middle">Scan A · applies here</text>
+    <text class="v-small" x="453" y="208" text-anchor="middle">Scan A does not apply</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll horizontally to see the full figure.</p>
+  <figcaption>State whether an approval applies to the index, a platform manifest, or both.</figcaption>
+</figure>
 <p>For a multi-platform release the registry index names several manifests; the node pulls the one matching its architecture. A scan of the amd64 child does not cover the arm64 child. Bind provenance and inventory to the intended subject and state whether the signature policy approves the index or individual child. On an isolated test artifact, verify the expected signer under the <a href="https://docs.sigstore.dev/cosign/verifying/verify/">pinned tool's policy</a>; a changed copy or mismatched signer must fail. Run the allowed/digest and denied/tag admission pair separately: if both admit, inspect policy bindings and operation/namespace scope; do not claim signing repaired admission. Roll back to a previously verified artifact and verify fresh Pod health, not just that an older running Pod still serves. This ledger is illustrative until the tooling and artifact evidence are captured.</p>
 <h3>Check your reasoning</h3>
 <details><summary>Interpret: A Pod is admitted with a digest-shaped reference but cannot pull it. Why can both results be correct?</summary><p>A scoped CEL rule can check string form at admission. The node still has to resolve, authenticate to and pull an actual manifest for its platform; publisher trust is another separate test.</p></details>
