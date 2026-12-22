@@ -19,7 +19,7 @@ A CronJob submits a synthetic batch every ten minutes. Run two API replicas behi
 
 ## Evidence to deliver
 
-Use the [evidence template](../templates/evidence.md) to record the following in the corresponding topic folder. Keep the design decision and tested recovery runbook here once written.
+Record the following in the corresponding topic folder. For each check, include the expected and observed results, sanitized evidence, and whether it passed, failed, was blocked, or was not run. Keep the design decision and tested recovery runbook here once written.
 
 1. Submit ten distinct batch IDs and replay three. Verify exactly ten outputs and reconcile amounts.
 2. Restart the worker during processing and replace the database Pod. Verify durable data, no duplicate output and the measured interruption.

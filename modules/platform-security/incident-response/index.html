@@ -3,7 +3,7 @@
 <body><a class="skip" href="#main">Skip to content</a><header class="site-header"><a class="brand" href="#main">Technical <span>/</span> notes</a><span class="edition">Course topic</span><button type="button" class="theme-toggle js-only" id="theme-toggle" aria-label="Switch to dark mode" title="Switch to dark mode" aria-pressed="false"><svg class="theme-sun" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></svg><svg class="theme-moon" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 13.1A9 9 0 0 1 10.9 3.2a9 9 0 1 0 9.9 9.9Z"/></svg></button></header><div class="layout"><aside><div class="menu-heading"><p class="nav-title eyebrow">Contents</p><button type="button" class="menu-toggle js-only" id="menu-toggle" aria-label="Hide contents" title="Hide contents" aria-expanded="true" aria-controls="lesson-menu"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/><path class="menu-chevron" d="m16 9-3 3 3 3"/></svg></button></div><nav id="lesson-menu" aria-label="Contents"><ol><li><a href="#lesson"><span>01</span>Lesson</a></li><li><a href="#practice"><span>02</span>Practical assignments</a></li><li><a href="#assessment"><span>03</span>Assessment criteria</a></li><li><a href="#references"><span>04</span>References</a></li></ol></nav></aside><main id="main"><header class="hero">
   <p>Module 6 · Lesson 23 of 24 · <a href="../../../index.html#roadmap">Learning path</a></p>
   <h1>Capstone II · Detect and contain an incident</h1>
-  <p>CKS · Minikube profiles: audit · <a href="../../../index.html#start">Lab setup</a> · <a href="../../../templates/lab.md">Lab plan</a> · <a href="../../../templates/evidence.md">Evidence template</a></p>
+  <p>CKS · Minikube profiles: audit · <a href="../../../index.html#start">Lab setup</a></p>
   <p><strong>Learning objective:</strong> Connect audit and runtime evidence without confusing observed facts with attribution.</p>
 </header>
 <section class="chapter" aria-labelledby="lesson">
@@ -58,7 +58,7 @@ rules:
 </section>
 <section class="chapter" aria-labelledby="assessment">
   <h2 id="assessment">Assessment criteria</h2>
-  <p>Use the evidence template to grade each criterion. Mark unsupported or simulated work separately; do not count it as verified. Remove only resources made for this lab and record any retained data or cluster changes.</p>
+  <p>Record the result and sanitized evidence for each criterion. Mark unsupported or simulated work separately; do not count it as verified. Remove only resources made for this lab and record any retained data or cluster changes.</p>
 <ul><li>A: Show ConfigMap read success and dummy Secret read denial for the intended identity, using sanitized audit evidence.</li><li>B: Submit a UTC timeline, new-connection quarantine test, healthy-service check and prevention change. State what is observed, inferred or simulated.</li></ul>
 </section>
 <section class="chapter" aria-labelledby="references">

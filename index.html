@@ -309,8 +309,8 @@ minikube profile list</code></pre>
 <p><b>Reset safely.</b> Check the context and namespace before every change. Use a dedicated namespace per exercise, remove only your resources, revert node labels and taints, and uncordon drained nodes. Use <code>minikube stop -p NAME</code> for a break. Deleting a profile can destroy its data.</p>
   </details>
   <ol>
-    <li>Start with <a href="modules/control-loop/linux-and-containers/index.html">Linux, containers and the first cluster</a>. Then follow the topics below in order. Read each lesson and its topic references, then copy in the <a href="templates/lab.md">lab plan</a> and work through the assignments. For your first diagnosis, follow the <a href="modules/control-loop/api-and-reconciliation/index.html#starter">guided Service incident</a>.</li>
-    <li>Record a working baseline before changing anything. Keep the manifests and a sanitized <a href="templates/evidence.md">evidence record</a> in the topic’s folder. If a capability is missing, mark it blocked rather than treating a simulation as a live result.</li>
+    <li>Start with <a href="modules/control-loop/linux-and-containers/index.html">Linux, containers and the first cluster</a>. Then follow the topics below in order. Read each lesson and its references before working through the assignments. For your first diagnosis, follow the <a href="modules/control-loop/api-and-reconciliation/index.html#starter">guided Service incident</a>.</li>
+    <li>Record the profile, context, namespace, working baseline, expected outcome and rollback plan before making changes. Keep the manifests and sanitized evidence in the topic’s folder, including observed results and cleanup. If a capability is missing, mark it blocked rather than treating a simulation as a live result.</li>
     <li>Review the assessment criteria and record the result in your evidence. Never commit credentials, kubeconfigs, keys, snapshots or raw logs.</li>
   </ol>
 </section>
