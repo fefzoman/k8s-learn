@@ -8,9 +8,85 @@
 </header>
 <section class="chapter" aria-labelledby="lesson">
   <h2 id="lesson">Lesson</h2>
-<p>Ingress configures HTTP routing but does nothing without a controller watching its class. A GatewayClass selects an implementation; a Gateway declares listeners and allowed routes; an HTTPRoute attaches to a Gateway and references a backend Service port. <code>Accepted</code> reports attachment, <code>ResolvedRefs</code> reports references, and a positive status alone does not prove requests reach the backend. Match the reported conditions to the current generation and parent.</p>
-<p>Think of two links: the controller reads routing objects and updates its proxy; clients connect to that proxy's listener, which sends a request to the backend Service. Use the <a href="../../control-loop/deployments/web.yaml">lesson 4 baseline</a> for a known backend marker before introducing a route.</p>
-<p>For HTTPS the client uses Server Name Indication (SNI) to tell the proxy which hostname it wants. It verifies the certificate chain and checks the hostname against the certificate’s Subject Alternative Name (SAN). Only after TLS succeeds do the HTTP Host and path select the route. Changing an HTTP Host header does not change SNI. <code>curl --resolve</code> lets a lab hostname retain both without editing global DNS.</p>
+<p>Clients outside the cluster should not need Pod IPs or a separate external port for every application. Keep the <a href="../service-discovery/index.html#virtual-address">web Service</a> and its backend contract. Add an edge that terminates trusted TLS and routes requests by host or path to that Service. The edge adds a responsibility and a new failure boundary; it does not make the backend available or authorize every application operation.</p>
+<h3 id="edge-path">The path to the page</h3>
+<figure class="lesson-diagram"><ol class="diagram-flow"><li>Client resolves hostname → reaches reachable address and TCP listener</li><li>TLS handshake: SNI selects certificate; client verifies trust and hostname</li><li>HTTP Host or authority and path are matched by the reverse proxy</li><li>Proxy connects to configured Service port or a resolved endpoint</li><li>Backend listener returns HTTP; proxy relays result to the client</li></ol><figcaption>External TLS, HTTP selection and upstream reachability are distinct. Port-forwarding in the lab replaces the externally reachable TCP path, not certificate verification.</figcaption></figure>
+<p>Layer 4 (transport) can forward connections by address and port without understanding the HTTP message. Layer 7 proxies parse HTTP request methods, paths and headers; the Host or HTTP/2 authority selects a virtual host. A reverse proxy terminates a client connection and makes an upstream connection. It is a new network peer for <a href="../network-policy/index.html#direction">NetworkPolicy</a>. Proxy-provided forwarding headers are reliable only when explicitly trusted from controlled infrastructure; never treat arbitrary client-provided headers as identity.</p>
+<p>TLS protects the bytes in transit. An X.509 certificate binds identity data, including DNS names in Subject Alternative Names (SANs), to a public key; the server proves possession of the matching private key. A certificate authority signs the certificate and the client validates a chain to a trusted root, time validity and hostname. SNI is the requested TLS server name sent before decoding HTTP. The proxy can terminate TLS and forward plaintext over an independently controlled network, encrypt again to the backend, or in supported passthrough modes leave termination to the backend. An encrypted client-to-edge connection says nothing about the proxy-to-Pod hop. Keep private keys out of command output and Git. A TLS Secret holds the leaf certificate/chain and key in the namespace expected by the controller; use a local lab CA and explicitly trust only that CA for the test.</p>
+<h3 id="route-objects">Separate authorship from implementation</h3>
+<p>An Ingress is a namespaced HTTP routing object. It needs a running implementation that watches its <code>IngressClass</code>; creating the object installs no proxy. An Ingress rule matches a host and path; <code>pathType: Prefix</code> matches a path prefix by segments, <code>Exact</code> matches exactly, and <code>ImplementationSpecific</code> defers to the controller. The backend points to a Service in the same namespace by port name or Service port number, not the Pod's target port. The TLS host and rule host must be consistent.</p>
+<pre><code class="language-yaml">apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web-edge
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [ingest.test]
+      secretName: ingest-tls
+  rules:
+    - host: ingest.test
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  number: 80</code></pre>
+<p>Substitute the verified class name and create the referenced Secret from your lab files; the example assumes the Service from Lesson 09. Gateway API is installed through CRDs and a compatible controller. A cluster-scoped <code>GatewayClass</code> names the controller; a namespaced <code>Gateway</code> requests infrastructure and listeners; <code>HTTPRoute</code> maps application host/path to backends via a parent reference. This splits infrastructure ownership from application routing. Install the compatible CRD channel and check the controller's implementation rather than assuming all features from the existence of an API type.</p>
+<pre><code class="language-yaml">apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: web-entry
+spec:
+  gatewayClassName: traefik
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      hostname: route.test
+      allowedRoutes:
+        namespaces:
+          from: Same
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: web
+spec:
+  parentRefs:
+    - name: web-entry
+      sectionName: http
+  hostnames: [route.test]
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: web
+          port: 80</code></pre>
+<p>A listener owns a protocol, port and optional hostname; the route's hostname must intersect the listener's hostname. <code>sectionName</code> selects this listener explicitly. Routes attaching across namespaces need allowedRoutes on the Gateway in addition to the route's parent reference. A cross-namespace backend or certificate reference normally needs a ReferenceGrant in the target namespace for the relevant resources. These are different consent decisions. Use same-namespace references for the example and confirm the class string before applying. Backend weights, where used, distribute relative shares; a route weight is not a readiness or availability guarantee.</p>
+<h3 id="edge-incident">Incident: healthy backend, failing external requests</h3>
+<p>After submitting manifests, controllers asynchronously reconcile class ownership, listener programming, route attachment and upstream config. Inspect <code>kubectl --context=fleet -n ROUTE_NS get gateway web-entry -o yaml</code> and <code>get httproute web -o yaml</code> with the same context/namespace. Compare Gateway listener conditions and the intended Route parent/controller entry; <code>Accepted</code>, <code>Programmed</code> (where reported for the Gateway/listener) and <code>ResolvedRefs</code> describe different transitions. Compare observedGeneration against metadata generation before interpreting a stale status. For the Ingress TLS test, use the authorized controller loopback port-forward and <code>curl --cacert LAB_CA --resolve ingest.test:8443:127.0.0.1 https://ingest.test:8443/</code>. This bypasses DNS lookup without changing SNI, HTTP host or verification. Do not use <code>-k</code> to turn a trust failure into apparent success.</p>
+<p>Suppose the HTTP listener accepts <code>route.test</code>, but requests fail after a backend rename. Illustrative evidence: accepted parent, <code>ResolvedRefs=False</code> with <code>BackendNotFound</code>, external proxy 5xx, and direct requests to Service <code>web</code> still return the marker. A certificate mismatch occurs before HTTP and cannot explain that HTTP status. Unmatched traffic might return a proxy default response instead; check Host and listener selection. A valid reference with no ready endpoints or an ingress policy blocking the proxy can also produce an upstream failure. Check the exact reference against <code>get svc</code>, then the backend port and ready slices; if needed test a request from a valid network peer. Restore the correct reference, wait for current status and repeat both intended and unconfigured-host tests. Put the fix in the release source.</p>
+<p>Operating a shared proxy centralizes certificate renewal and routing controls but also shares capacity and failure domains. Reserve resources, measure upstream errors separately from certificate failures, isolate high-risk routes with separate listeners or Gateways, rotate certificates with overlap and test the chain from a real client. A successful loopback Minikube test is not validation of public load balancer behavior.</p>
+<h3 id="tls-checks">Separate certificate choice, trust, and routing</h3>
+<p>Assume HTTPS is forwarded from loopback 8443 to the ingress controller. A correct leaf certificate has SAN <code>ingest.test</code>, chains to the test CA, and is currently valid. The Ingress points to Secret <code>ingest-tls</code>. If the Secret is in the wrong namespace or does not match the configured hostname, controller reconciliation can leave a default certificate on the listener. A client request reaches the TCP port but cannot complete normal TLS verification. This is not upstream 502: no HTTP request got to the proxy yet. Compare the requested SNI, the served leaf's SAN and chain (use only the public certificate), and the Ingress events/status. Correct the namespace-local reference or reissue with the right identity; preserve the key in authorized local handling. Verify with the same explicit CA and hostname, then request an unrelated hostname and establish it does not obtain the expected service identity. The test CA is a lab trust anchor, not a browser-wide change.</p>
+<div class="table-scroll"><table><caption>Inspect from outside in, without turning off verification</caption><thead><tr><th scope="col">Symptom</th><th scope="col">Discriminating evidence</th><th scope="col">Likely boundary</th></tr></thead><tbody>
+<tr><th scope="row">TCP cannot connect</th><td>Known loopback port-forward state and controller Service/listener port</td><td>Transport, local driver or listener</td></tr>
+<tr><th scope="row">Certificate trusted but name mismatched</th><td>Served SAN vs requested hostname/SNI</td><td>Wrong certificate or wrong virtual listener</td></tr>
+<tr><th scope="row">HTTPS works, marker not returned</th><td>HTTP authority and route path; proxy response rather than backend marker</td><td>Route selection, attachment or backend response</td></tr>
+<tr><th scope="row">Only upstream requests fail</th><td>Expected route conditions, Service port and Slice; same proxy identity as source</td><td>Upstream reference, readiness, policy or application</td></tr>
+</tbody></table></div>
+<p>When designing cross-namespace usage, reason from the data owner's view: a route in namespace A should not be able to target arbitrary Service or Secret objects in namespace B merely because both teams share a Gateway. Attachment permission on the Gateway authorizes route participation, not target ownership. Set ReferenceGrants in B only for intended reference kinds and namespaces and check that route/status reports the correct parent after controller reconciliation. These policy decisions survive a Deployment rollout and deserve their own review.</p>
+<h3>Check your reasoning</h3>
+<details><summary>Predict: correct HTTP Host, certificate SAN wrong. Does routing fix the request?</summary><p>No. TLS verification stops the client before it sends the HTTP request.</p></details>
+<details><summary>Diagnose: a Route is accepted but ResolvedRefs is false.</summary><p>Attachment can succeed while references fail. Inspect the reported reason, object namespace, port and target namespace permission.</p></details>
+<details><summary>Design: who should control shared listeners and who should attach application routes?</summary><p>Platform owners can manage the class, infrastructure and listener scope while application owners manage allowed routes. The attachment rules make that delegation explicit.</p></details>
+<p><a href="../persistent-storage/index.html#lesson">Lesson 12</a> keeps the frontend replaceable but introduces data that must survive replacement of its writer.</p>
 </section>
 <section class="chapter" aria-labelledby="practice">
   <h2 id="practice">Practical assignments</h2>

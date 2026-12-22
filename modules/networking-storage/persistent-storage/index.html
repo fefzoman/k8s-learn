@@ -8,9 +8,76 @@
 </header>
 <section class="chapter" aria-labelledby="lesson">
   <h2 id="lesson">Lesson</h2>
-<p>In lesson 3 the web page was shared by containers in one Pod. What changes when that Pod disappears? <code>emptyDir</code> belongs to the old Pod; the persistent mount refers to a claim name that stays the same between Pods. Follow Pod mount → namespaced claim → cluster-scoped volume → backing storage.</p>
-<p>A PVC requests storage; a PV represents a bound volume; a StorageClass describes provisioning and binding. Dynamic provisioning delegates volume creation to a provisioner, commonly CSI. <code>WaitForFirstConsumer</code> lets placement inform binding. Access modes describe allowed attachment or mounting patterns, not replication. <code>ReadWriteOnce</code> means a single node, not necessarily a single Pod.</p>
-<p>A StatefulSet gives each replica an ordinal, stable identity and usually a claim per replica; a headless governing Service supports per-Pod DNS. A PV's reclaim policy applies after claim deletion: <code>Retain</code> leaves data for manual recovery, whereas <code>Delete</code> requests deletion. Local volumes tied to one node are not a backup, and multiple independent claims do not replicate each other.</p>
+<p>The <a href="../../control-loop/pod-lifecycle/index.html#sandbox">generated web page</a> could disappear with its Pod because the template could recreate it. An ingestion database cannot regenerate a customer's committed batch merely by starting a new container. Keep the stateless web tier and its Service; add storage with an independent lifetime and, where required, a stable identity for each writer.</p>
+<h3 id="storage-chain">Separate a filesystem view from the data lifecycle</h3>
+<p>A filesystem organizes bytes into directories and files; a mount exposes a filesystem or part of a tree at a path in a mount namespace. A mount can hide files already in the container image at that path without deleting them. The container writable layer follows one container, and an <code>emptyDir</code> follows one Pod. For durable data, the Pod references a namespaced <strong>PersistentVolumeClaim</strong> (PVC), a request for capacity and access characteristics. A cluster-scoped <strong>PersistentVolume</strong> (PV) represents the actual provisioned volume and can have constraints such as node affinity. A <strong>StorageClass</strong> describes provisioner, parameters, binding timing and reclaim defaults. A static PV exists ahead of the request; dynamic provisioning creates a matching volume from a class. Omit the class to use defaulting when appropriate; explicit <code>storageClassName: ""</code> opts out of dynamic default-class selection.</p>
+<figure class="lesson-diagram"><ol class="diagram-flow"><li>PVC created → match static PV or choose a StorageClass provisioner</li><li>Immediate class: provision and bind early; WaitForFirstConsumer: align provisioning with Pod placement</li><li>Attach to selected node if driver requires it → stage/publish volume through node plugin</li><li>Kubelet exposes mount at specified path → process reads/writes filesystem</li></ol><figcaption>A Bound claim confirms the control-plane binding, not a successful mount or usable database.</figcaption></figure>
+<p>CSI standardizes the interfaces from Kubernetes to storage drivers. The external provisioner watches claims; its controller plugin can allocate backing storage. When required, an external attacher and controller publish it to the node. The node plugin and kubelet stage and publish it into the Pod. Retries occur at each boundary and can outlast rollout timeouts. A topology-constrained immediate volume may land in a zone with no eligible nodes. With <code>WaitForFirstConsumer</code>, the scheduler participates before binding so the volume is provisioned where the Pod can run; creating the PVC alone and waiting can deadlock a lab procedure. Use scheduling constraints rather than setting <code>nodeName</code> directly for this workflow.</p>
+<p>Access modes describe supported usage at mount/binding time: ReadWriteOnce (RWO) is read/write from one node, not exactly one Pod; ReadOnlyMany is read-only from many nodes; ReadWriteMany supports multi-node writers if the driver can provide it. ReadWriteOncePod targets one Pod with supported CSI drivers. These modes are not a database concurrency protocol. <code>resources.requests.storage</code> is a byte quantity such as <code>256Mi</code>; write availability and latency depend on the backend, not only capacity. Expanding a bound claim requires the class and driver to allow expansion and may require filesystem growth; shrinking is not an ordinary claim operation. Never edit a PV capacity field as a substitute for resizing storage.</p>
+<h3 id="ordered-identity">Durable storage for a population with identities</h3>
+<p>A Deployment can use a claim if its replicas and driver support the sharing model. If peers need distinct volumes and stable identities, a StatefulSet gives ordinal names and a PVC per template per ordinal. The headless Service lets clients address particular peers. The example writes distinct inspection markers in the lab; two BusyBox copies do not form a database, and two PostgreSQL processes on separate volumes do not replicate without a database protocol.</p>
+<pre><code class="language-yaml">apiVersion: v1
+kind: Service
+metadata:
+  name: ledger
+spec:
+  clusterIP: None
+  selector:
+    app: ledger
+  ports:
+    - name: peer
+      port: 8080
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: ledger
+spec:
+  serviceName: ledger
+  replicas: 2
+  selector:
+    matchLabels:
+      app: ledger
+  template:
+    metadata:
+      labels:
+        app: ledger
+    spec:
+      containers:
+        - name: store
+          image: busybox:1.36
+          command: ["httpd", "-f", "-p", "8080", "-h", "/data"]
+          ports:
+            - name: peer
+              containerPort: 8080
+          volumeMounts:
+            - name: records
+              mountPath: /data
+  volumeClaimTemplates:
+    - metadata:
+        name: records
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 256Mi</code></pre>
+<p>Select the inspected CSI StorageClass explicitly in the template if your default is not appropriate. Names become <code>ledger-0</code>, <code>ledger-1</code> and <code>records-ledger-0</code>, <code>records-ledger-1</code>. The default OrderedReady policy creates/scales up in ascending order and waits for a predecessor to be Ready, and scales down in reverse order. Parallel policy relaxes ordering for scaling; it does not change claims into shared storage. Rolling updates normally work in reverse ordinal order. A broken readiness update can block successors; repair the template and inspect whether an already-broken Pod must be replaced after restoring prior intent. Pod DNS uses the governing Service and namespace; allow DNS/endpoint propagation and caches. Do not treat default readiness here as proof of a particular data marker: write and read a file independently.</p>
+<p>StatefulSet claim retention normally keeps claims on scale-down and deletion unless the retention policy changes it. PV reclaim separately controls backend behavior after claim removal: Delete can remove the backing data; Retain requires explicit safe reclamation. Review both before scaling, deleting or reusing storage. A CSI snapshot usually requires snapshot APIs, controller, compatible driver and VolumeSnapshotClass; restoring creates a new volume/PVC from the point-in-time snapshot. Crash-consistent storage is not necessarily application-consistent, especially across volumes. Quiesce or use database-native backup and prove restore and integrity. Node-local Minikube storage can survive Pod replacement without surviving profile deletion or node loss. Replication, backups, and persistence address different failures.</p>
+<h3>Incident: replacement never mounts</h3>
+<p>Start with the <a href="volumes.yaml">scratch/durable fixture</a> after selecting a class. Write distinct markers, record the claim UID and PV, replace only the test Pod and observe both paths. If a different new claim appears Pending, first check <code>get pvc</code> and <code>describe pvc</code>. An illustrative <code>storageclass.storage.k8s.io "unknown" not found</code> identifies a bad class; for a throwaway unbound claim, create a corrected claim and update the consuming manifest. In contrast, a wait-for-consumer event with no Pod yet is expected. If a PV is bound but the Pod remains ContainerCreating, inspect Pod <code>FailedAttachVolume</code> or <code>FailedMount</code> events and the driver's controllers/node plugin. A multi-attach conflict after rescheduling can mean the old writer or attachment is not fenced; do not force-delete live writers to get a green status. Check topology and old ownership, verify safe detachment, then confirm a mount and expected file contents from the replacement. Match by claim/PV identity so an empty but writable replacement disk does not pass.</p>
+<h3 id="retention-cases">Predict membership, durability and failover separately</h3>
+<div class="table-scroll"><table><caption>One database Pod owns claim records-ledger-0</caption><thead><tr><th scope="col">Action</th><th scope="col">What can persist</th><th scope="col">What to observe before calling it recovered</th></tr></thead><tbody>
+<tr><th scope="row">Restart one container</th><td>Claim and Pod identity remain</td><td>Same mount and application-level recoverability after a process restart</td></tr>
+<tr><th scope="row">Replace Pod on the same node</th><td>Same StatefulSet ordinal and retained PVC; new Pod UID</td><td>Verify PVC/PV association and committed rows, not just the same name</td></tr>
+<tr><th scope="row">Replace on another node</th><td>Only if volume topology and attachment/fencing permit</td><td>Compare node affinity, driver attachment and mount; node-local volumes may make the Pod Pending</td></tr>
+<tr><th scope="row">Delete the PVC</th><td>Depends on the bound PV's reclaim policy; the backing disk can be deleted</td><td>Stop, inventory data and verify a backup before any authorized removal</td></tr>
+</tbody></table></div>
+<p>Write per-ordinal markers, record <code>get pvc records-ledger-0 -o yaml</code> and PV <code>.spec.claimRef.uid</code> plus node affinity before scaling down. StatefulSet <code>persistentVolumeClaimRetentionPolicy</code> distinguishes <code>whenScaled</code> and <code>whenDeleted</code>; each can be Retain or Delete and defaults to Retain. Removing the claim to simulate failure is unsafe for meaningful data and unnecessary for the exercise. A successful read of a test marker after replacement proves a scoped observation on that storage class, not a promise of consistency after power loss. For a database execute a transaction and validate recovery with a real consistency check. Use storage latency, free space, checkpoint behavior and restore time to choose between local fast media (limited relocation), network volumes (attach/latency constraints), and replicated databases (additional quorum and consistency duties).</p>
+<h3>Check your reasoning</h3>
+<details><summary>Predict: after shrinking two StatefulSet replicas to one and expanding back, what should ledger-1 read?</summary><p>With retained claims and healthy storage it should reuse its original PVC and recover its marker. A deletion retention policy can change that result.</p></details>
+<details><summary>Diagnose: claim Bound, but the app gets permission denied on /data.</summary><p>Check the mount and process credentials/access mode. Binding alone did not establish filesystem ownership, permissions or a working listener.</p></details>
+<details><summary>Design: can volume snapshots substitute for an application restore test?</summary><p>No. Measure recovery of data and application invariants, including transaction consistency and dependencies outside the captured volumes.</p></details>
+<p>In <a href="../../administration-recovery/helm-kustomize-operators/index.html#lesson">Lesson 13</a>, package the desired workload and storage contracts for multiple environments without merging their live identities.</p>
 </section>
 <section class="chapter" aria-labelledby="practice">
   <h2 id="practice">Practical assignments</h2>

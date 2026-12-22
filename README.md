@@ -8,6 +8,8 @@ Follow the [learning path](index.html#roadmap) through six modules and 24 lesson
 
 Work only in dedicated local Minikube profiles and disposable namespaces. Check the context and namespace before changing anything. Commit sanitized evidence only; keep credentials, kubeconfigs, private keys, snapshots and raw logs outside the repository. The ignore rules are a backstop, not a secret scanner.
 
+See the [lesson redesign tracker](docs/lesson-redesign.md) and [validation report](docs/lesson-validation.md) for the chapter baseline and remaining verification.
+
 The guide is checked in as standalone HTML. To rebuild it with the installed `html-compose` skill:
 
 ```sh

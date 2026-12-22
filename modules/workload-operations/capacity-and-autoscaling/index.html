@@ -8,9 +8,86 @@
 </header>
 <section class="chapter" aria-labelledby="lesson">
   <h2 id="lesson">Lesson</h2>
-<p>CPU is measured in cores (<code>250m</code> = 0.25 core); <code>Mi</code> is a binary memory unit. Scheduler placement uses requests, not observed use. CPU limits typically throttle; crossing a memory limit can cause an OOM kill. Node-pressure eviction is a different mechanism. QoS classes reflect resource settings and influence eviction decisions, but do not protect a container from its own memory limit.</p>
-<p>Read the symptoms in order. If a fourth Pod violates a three-Pod quota, the API denies the create; there is no fourth Pod. An admitted Pod requesting more CPU than a node can offer exists but stays unbound. An OOM kill happens after binding and process start. Lowering requests can affect placement but cannot repair a process exceeding its memory limit.</p>
-<p>A LimitRange can default or bound individual settings at admission; ResourceQuota caps aggregate usage. For CPU utilization, HPA uses usage as a fraction of CPU requests. Four replicas at 75% with a 50% target suggest <code>ceil(4 × 75/50) = 6</code> before maximums, tolerance and stabilization. Missing CPU requests can leave utilization unavailable.</p>
+<p>A fourth <code>web</code> Pod was useful during the <a href="../../control-loop/deployments/index.html#broken-readiness">release</a>, but it needed somewhere to run. Now demand doubles every afternoon. Buying a larger node is expensive; adding copies is useful only if new copies can be admitted, scheduled and supplied with CPU and memory. Begin by separating a namespace's permission to allocate resources, a scheduler's accounting of planned demand, and the Linux kernel's enforcement of actual usage. The autoscaler adds a feedback loop above these three layers; it does not replace them.</p>
+<h3 id="budget">From physical hardware to placements</h3>
+<p>Kubernetes CPU quantities are fractions of one CPU execution unit (typically one core or vCPU). <code>250m</code> means 0.25 CPU, not 250 MHz and not a dedicated core. Memory is bytes; <code>128Mi</code> is 128 × 2²⁰ bytes, while <code>128M</code> is 128 × 10⁶ bytes. Lowercase <code>m</code> on memory means milli-bytes, not megabytes. Resource quantities are fixed-point values parsed by the API; use explicit suffixes and check the server's canonical representation.</p>
+<p>Nodes report <em>capacity</em> and <em>allocatable</em>. Capacity is what the node reports having; allocatable accounts for configured system/kubelet reserves and eviction headroom. Pods for system components can themselves consume allocatable resources. Assume node A reports 4 CPU and 8Gi capacity, 3500m and 7Gi allocatable. Existing Pods request 1800m and 4Gi. Remaining accounting is 1700m and 3072Mi. A Pod requesting 600m and 896Mi fits twice: floor(1700/600)=2 and floor(3072/896)=3. If node B has 2000m free but only 700Mi, it fits none. Aggregated free memory or low measured CPU on B cannot make a third copy fit: the same eligible node must satisfy every request. Add Pod overhead and effective init requirements when applicable. Ordinary serial init requests are not summed as if all initialized together; with restartable init sidecars compute the largest stage including already-running sidecars and compare with steady state.</p>
+<p>Requests are placement inputs and influence CPU shares or weights under contention; they are neither an absolute reservation of idle physical cycles nor a cap. Limits configure runtime enforcement. On common Linux installations the runtime maps CPU limit to a cgroup bandwidth quota: after using the allowed CPU time in a period, the group is throttled until replenishment. Multiple runnable threads can use a small quota early in a period, yielding latency spikes even when node-wide average CPU looks low. Memory is not throttled in the same way: pressure can lead to reclaim and then kernel OOM killing if the cgroup cannot satisfy an allocation under its limit. Examine <code>lastState.terminated.reason</code>, memory and node events; an exit status 137 alone only tells you a process was killed with SIGKILL convention, not why.</p>
+<p>For normal container-level settings, a Pod is Guaranteed when every relevant container has equal, nonzero CPU and memory requests and limits, Burstable with some CPU or memory request/limit but not that profile, and BestEffort without any of them. QoS influences kernel OOM scoring and correlates with node eviction outcomes; kubelet eviction under pressure ranks by exceeding requests, priority and usage relative to requests, not a simple three-item guarantee. Guaranteed Pods can still exceed their own memory limit or be evicted under sufficiently bad node pressure. Inspect <code>status.qosClass</code> and node conditions rather than inferring either outcome from the workload name. For a limit without a request, a request can default from the limit if admission has not provided a different default.</p>
+<h3 id="admission-vs-runtime">Three authorities can say “no”</h3>
+<p>Use a fresh namespace on the lab profile. A <code>LimitRange</code> defaults or constrains individual objects on admission; changing it does not resize existing containers. A <code>ResourceQuota</code> enforces aggregate admission rules, not node reservations. The following policies give each otherwise unspecified container default requests without capping individual sizes for the scheduling experiment. The hard Pod count is an integer quantity; CPU quota counts declared requests for non-terminal Pods, regardless of placement. These figures are illustrative: before the impossible-placement test choose a request above every eligible node's allocatable amount and within your namespace's allowed total. An enormous accepted request does not allocate actual cycles if no node can fit it.</p>
+<pre><code class="language-yaml">apiVersion: v1
+kind: LimitRange
+metadata:
+  name: defaults
+spec:
+  limits:
+    - type: Container
+      defaultRequest:
+        cpu: 50m
+        memory: 32Mi
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: workspace
+spec:
+  hard:
+    pods: "4"
+    requests.cpu: "12"
+    requests.memory: 512Mi</code></pre>
+<div class="table-scroll"><table><caption>Follow the first failed boundary</caption><thead><tr><th scope="col">Observation</th><th scope="col">Responsible authority</th><th scope="col">Diagnostic and limits</th></tr></thead><tbody>
+<tr><th scope="row">Fifth Pod rejected, no UID</th><td>API admission</td><td><code>describe quota</code> compares used against hard and the response names the violated dimension. If a controller requested the Pod, inspect its FailedCreate event.</td></tr>
+<tr><th scope="row">UID exists, no node, Insufficient cpu</th><td>Scheduler</td><td><code>describe pod</code> shows FailedScheduling and <code>describe node</code> gives allocatable and allocated requests, not actual consumption.</td></tr>
+<tr><th scope="row">Bound, started, OOMKilled</th><td>Runtime reports kernel kill, or inspect node under pressure separately</td><td><code>get pod -o yaml</code> provides current and previous termination state. A finished allocation spike may be absent from later <code>top</code>.</td></tr>
+</tbody></table></div>
+<p>Suppose a quota was relaxed to restore a release and the new Pods still do not run. The first error was real, but now the live Pods show <code>FailedScheduling: Insufficient cpu</code>. Inspect admitted requests, not just the source file: the LimitRange may have added defaults, or a copied limit may have supplied a request. Calculate headroom node by node, with surge and topology constraints. If requests reflect measured need, add feasible capacity; if inflated, lower them based on measurement rather than forcing placement. Verify the UID becomes bound or that a corrected rollout replaces it, and measure latency under load. A separate 32Mi memory-limit experiment must remain bounded and use a known allocation that touches pages; allocating virtual address space without backing memory may not cause the expected failure.</p>
+<h3 id="feedback">Scaling the web workload without confusing demand and supply</h3>
+<p>The web Deployment and Service stay unchanged in purpose. First give every participating container a meaningful CPU request and establish that resource metrics exist. The kubelet exposes resource metrics; Metrics Server collects node/container measurements and serves the aggregated <code>metrics.k8s.io</code> API. <code>kubectl top pod --containers</code> reads that recent snapshot, not historical peak usage or a complete monitoring system. On a dedicated Minikube profile enable the Metrics Server addon if needed and wait until <code>top</code> works. The HPA controller periodically reads metrics and the target's scale subresource, computes a recommendation and writes a replica count. The Deployment, ReplicaSet, scheduler and kubelets then converge independently. For load work use a CPU-sensitive HTTP handler or the official CPU demo: a cached nginx page may not generate meaningful demand with a small generator.</p>
+<pre><code class="language-yaml">apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: web
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: web
+  minReplicas: 1
+  maxReplicas: 4
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 60
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 180</code></pre>
+<p>Apply alongside a CPU-requesting <code>web</code> Deployment in a namespace without LimitRange defaults for the missing-request experiment. <code>averageUtilization</code> is an integer percentage of requested CPU, not of the limit or the whole node. <code>maxReplicas</code> is a hard bound on the recommendation; it is not reserved cluster capacity. The explicit 180 seconds retain recent higher recommendations before downscaling (default downscale window commonly 300 seconds if not configured). HPA's common sync interval is 15 seconds and default tolerance is 10%, configurable at the control plane; this is a sampled loop, not immediate request-by-request dispatch.</p>
+<p>Assume two ready Pods each request 250m and use 200m over the sampled interval. Observed utilization is 400/500 = 80%, so the basic proposal is ceil(2 × 80/60) = 3. At constant total demand evenly divided among three, utilization falls to about 53%. Rate limits, tolerance and stabilization can retain the current count. At 600m total demand over two Pods the naive proposal is four; if demand implies five, it still caps at four. If a reading is missing, the algorithm can dampen movement by assuming conservative usage for missing Pods; not-yet-ready Pods are also treated conservatively for CPU scale-up. An unavailable metric is not zero. When multiple metrics are configured the highest valid recommendation normally wins, and an error can block a proposed scale-down. A missing request for a participating container leaves Pod CPU utilization undefined rather than infinite.</p>
+<pre><code class="language-sh">kubectl --context=fleet -n demo07 top pods --containers
+kubectl --context=fleet -n demo07 describe hpa web
+kubectl --context=fleet -n demo07 get deploy web -o yaml
+kubectl --context=fleet -n demo07 get pods -o wide</code></pre>
+<p>Use your actual demonstration namespace. Illustrative HPA conditions during an experiment:</p>
+<pre><code>AbleToScale   True    SucceededGetScale
+ScalingActive False   FailedGetResourceMetric
+  missing request for cpu in container nginx of Pod web-...
+# Later, after requests are restored and metrics are collected:
+ScalingActive True    ValidMetricFound</code></pre>
+<p>When load increases and nothing scales, first confirm this is the same Deployment and that current metrics exist. If <code>top</code> works but CPU utilization is undefined, inspect live container requests; removing only an explicit request while keeping a CPU limit or defaulting admission may not reproduce the failure. Restore the request, wait for the new template to roll out and collect fresh readings. Then verify the HPA condition, desired count, ready count and latency. If desired increases but Pods stay Pending, diagnose placement instead. Stop the generator and allow time for the downscale window. Continuously applying <code>spec.replicas</code> from Git while HPA writes it can produce a needless sawtooth; establish field ownership and handle the handoff without accidentally shrinking a live workload.</p>
+<p>Autoscaling adds lag (metric sample → recommendation → placement → pull → startup). Minimum spare capacity and latency/queue alarms protect against spikes faster than that pipeline. CPU utilization is a poor signal for backends blocked on a database; queue depth and age often serve the later batch worker better, with bounded concurrency to protect storage. VPA is a separate component that recommends or changes requests (sometimes via replacement, depending on mode and version); changing requests changes HPA's utilization denominator. Cluster autoscaling reacts to eligible unschedulable workloads by changing node capacity through a supported provider; it cannot satisfy arbitrary selectors or exceed provider limits. Minikube does not automatically buy nodes when HPA increases replicas.</p>
+<h3 id="capacity-case">Work a demand and placement budget together</h3>
+<p>Assume the web response-time target was met at 60% CPU utilization with 250m per Pod and a replica minimum of two. A batch imports enough records to create 540m actual web demand. The target CPU per ready copy is 0.60 × 250m = 150m; the uncomplicated replica goal is ceil(540/150) = 4. On a two-node lab each node has 1000m allocatable and unrelated workloads request 600m. Each node can fit one 250m copy and leaves 150m, not enough for a third copy although the combined leftover is 300m. Four replicas require four fitting placements or reorganized reservations, and a rollout with surge 1 can require a fifth. If a same-zone constraint prevents one placement, changing HPA maximum does not reshape that capacity. If your budget only covers two eligible copies, choose an explicit load limit and alert or change infrastructure, not a misleading four-replica target.</p>
+<p>Now suppose you reduce requests to 125m without changing actual demand. Two copies can fit per node, but the target CPU per copy falls to 75m. HPA could recommend ceil(540/75) = 8 before the four-replica ceiling; live utilization remains well above target. The replicas also get less CPU weight under contention where it matters. This is why “shrink the request to fix Pending” must be justified by workload measurement and service goals. If throttling rather than placement is the issue, compare cgroup CPU throttled time and request latency, not merely utilization percentage; limit changes alter CPU bandwidth, not the scheduler's committed requests.</p>
+<p>A missing reading can make the reported utilization and the actual scale decision differ. For example, three 250m replicas with a very high reading on two and one missing don't necessarily scale exactly as <code>3 × reportedPercent / target</code> suggests. The controller recalculates movement conservatively for missing/not-ready Pods and can cancel a reversal or small recommendation; stabilization and scaling policies act after metric estimation. Read HPA conditions and events, current/desired replicas, the configured behavior, and metrics freshness as a time series. A slow load generator or a bottleneck in its own request rate might never drive the intended CPU; confirm bounded but sustained load with independent request measures. Verification should show a sample before load, under load and after stopping it, not a lucky high percentage.</p>
+<h3>Check your reasoning</h3>
+<details><summary>Predict: memory headroom exists cluster-wide, but no one node has 896Mi left. Can the Pod run?</summary><p>No. A single Pod cannot split its request across nodes. Rebalance capacity, reduce a justified request or add a fitting node.</p></details>
+<details><summary>Diagnose: HPA sets four, Deployment wants four, only two serve. What evidence comes next?</summary><p>Inspect the two missing copies along the ReplicaSet admission, scheduler and kubelet/readiness path. Scaling the desired value was not the part that failed.</p></details>
+<details><summary>Design: why is raising a CPU limit not interchangeable with raising a request?</summary><p>The former may remove bandwidth throttling; the latter affects scheduling, CPU weight, and HPA utilization. Measure the failure mechanism before changing either.</p></details>
+<p><a href="../identity-and-access/index.html#lesson">Lesson 08</a> returns to the API boundary. Someone creates quota and workloads and someone reads their observations; assign those permissions deliberately.</p>
 </section>
 <section class="chapter" aria-labelledby="practice">
   <h2 id="practice">Practical assignments</h2>

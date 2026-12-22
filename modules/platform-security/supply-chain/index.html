@@ -8,9 +8,54 @@
 </header>
 <section class="chapter" aria-labelledby="lesson">
   <h2 id="lesson">Lesson</h2>
-<p>Trace a release from source to a running Pod: build the artifact, record its exact identity, inspect its contents, verify the signer you trust, then decide what the cluster accepts. A passing admission decision about an image reference cannot answer which packages the build included. In this drill the signature covers the exported archive file, not a live registry reference or everything a Pod later downloads.</p>
-<p>A minimal multistage image can omit build tooling and packages not needed at runtime. An SBOM inventories components; a vulnerability scan matches known findings to that inventory and is not proof that an image is safe. Capture scanner and database version, then prioritize by application exposure, severity and fix availability. A tag can move; an immutable digest fixes the bytes addressed by the reference. Signatures verify artifact integrity and a trusted signer, not freedom from defects.</p>
-<p>ValidatingAdmissionPolicy can enforce object fields using CEL. A policy and matching binding are both necessary. A prefix rule plus a digest pattern is a format/location check, not signature verification. A registry prefix must include the path delimiter, and a useful policy must cover every container list it claims to protect.</p>
+<p>A runtime sandbox contains some damage after a process starts; it does not decide whether the process came from the team's expected build. Before replacing <a href="../../cka-readiness/pipeline-recovery/index.html#pipeline">the ingestion API</a>, trace the artifact from source and build dependencies to registry identity, checked metadata and admission. The Pod and Service are unchanged; the requirement is that a release can be traced, evaluated and authorized independently of its tag.</p>
+<h3 id="artifact">What each gate proves</h3>
+<figure class="lesson-diagram"><ol class="diagram-flow"><li>Build source with pinned inputs → produce versioned image</li><li>Inventory artifact → scan and prioritize findings</li><li>Authorize a specific artifact → verify identity and trusted signer or provenance</li><li>Admit the reference under policy → runtime pulls expected content</li><li>Observe image identity and application behavior after rollout</li></ol><figcaption>Approval at one stage does not establish the verdict at the next stage.</figcaption></figure>
+<p>A multistage build separates build tools from the runtime artifact: compile or assemble in a build stage, copy only results to a smaller runtime stage. Minimal images reduce packages and patch surface, but still need intended CA certificates, libraries and support for observability. Compare equivalent successful health requests, sizes and package inventories for the same platform. Pin base digests and dependency lockfiles, control build credentials and keep secrets out of layers and logs. The final image digest from <a href="../../control-loop/linux-and-containers/index.html#image-launch">Lesson 01</a> identifies immutable content; a multi-architecture index and the selected platform manifest can have different digests. Record both when identifying what a node ran.</p>
+<p>An SBOM (software bill of materials) lists components and versions. A vulnerability scan compares inventory against known advisories; it does not prove code is safe or that every finding is exploitable in the workload. Record scanner version, database timestamp and image identity; prioritize actual exposure, package usage, available fixes and release risk. A CycloneDX inventory may not contain vulnerability results unless configured to include them. In a private local directory, use the installed Trivy version's archive input (<code>trivy image --input image.tar --format cyclonedx</code> for inventory where supported) and a separate vulnerability report. Look at package and fixed versions rather than comparing only counts. A manifest linter such as KubeLinter examines deployment configuration; findings like missing resource requests or unbounded privilege require a different fix than patching a dependency.</p>
+<p>A signature authenticates the artifact against a key or identity you already decided to trust. Provenance describes builder/source/material relationships and itself needs trustworthy attestations and policy. Verify a local archive with a disposable key and the matching Cosign blob guide without publishing private lab data. A signature over an exported archive does not certify a registry manifest, a rebuild with similar content, runnable images that download new code, or known-vulnerability status. For registry deployment, configure trusted signature verification for the actual immutable references and expected publisher identities; scope policy to relevant resources and evaluate registry/verification availability impacts.</p>
+<h3 id="admission">Defend one narrow admission boundary</h3>
+<p>Use a real admission test only on the disposable lab cluster. Built-in ValidatingAdmissionPolicy evaluates CEL expressions on the object. The policy below illustrates a different gate from signature verification: it requires a registry path prefix and digest-shaped reference on Pod CREATE. This particular namespace label must be held exclusively by the throwaway namespace; check it before applying and remove the binding before the policy. App and traditional/native init container images are checked; existing Pods and later ephemeral-container subresource updates are out of scope.</p>
+<pre><code class="language-yaml">apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: lab-audit-image-reference
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["pods"]
+  validations:
+    - expression: &gt;-
+        object.spec.containers.all(c, c.image.startsWith("registry.example.test/reports/") &amp;&amp;
+        c.image.matches("@sha256:[0-9a-f]{64}$")) &amp;&amp;
+        (!has(object.spec.initContainers) || object.spec.initContainers.all(c,
+        c.image.startsWith("registry.example.test/reports/") &amp;&amp;
+        c.image.matches("@sha256:[0-9a-f]{64}$")))
+      message: Use a digest reference under the lab reports repository prefix.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: lab-audit-image-reference
+spec:
+  policyName: lab-audit-image-reference
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        course-test: supply-chain</code></pre>
+<p>The prefix includes a delimiter, so a lookalike path such as <code>reports-extra/</code> is not covered. The expression tests format and location, not full image existence or a signature. The binding activates the action for matching requests; <code>failurePolicy: Fail</code> governs evaluation errors. In a real rollout first inspect type-checking warnings and measure policy matches, using warn/audit in a staged scope. Production webhook-based verification adds availability latency and rollout/rollback policy; fail-open can accept unverified artifacts and fail-closed can block critical repairs. Plan alerting and controlled exceptions.</p>
+<h3>Incident: the signed archive is valid but rollout is stalled</h3>
+<p>The build verifier accepts a local archive; the newly created Deployment never has a Pod. Inspect ReplicaSet events before blaming IMAGE pull: an illustrative <code>FailedCreate</code> naming the policy means the Pod was rejected before the runtime. Check all container lists, not just the app container: the init helper can carry a tag-only name. Correct the approved init reference and server dry-run a template Pod in the bound namespace. Verify that an allowed digest-shaped reference succeeds, a tag or prefix lookalike fails, and an inappropriate init image fails even with a valid app image. No image pull is needed for this syntax test. For a real release follow with actual pull, signature verification and HTTP rollout evidence. If the first failure is ImagePullBackOff instead, admission already accepted the object: check registry reachability, authorization and whether that digest exists.</p>
+<h3>Check your reasoning</h3>
+<details><summary>Predict: can a disallowed image be rejected even if cryptographically signed?</summary><p>Yes. Signature verification and repository/identity policy are independent requirements.</p></details>
+<details><summary>Diagnose: a digest reference passes but points to nothing in the registry.</summary><p>A syntax validation stage has no obligation to fetch it. Verify pull availability and intended signature separately.</p></details>
+<details><summary>Design: where should you record which packages a specific replica uses?</summary><p>Associate the SBOM and scan with exact artifact/platform identity, then link the resolved live image identity to that evidence.</p></details>
+<p><a href="../incident-response/index.html#lesson">Lesson 23</a> observes what happens after admission and isolates suspicious behavior without erasing evidence.</p>
 </section>
 <section class="chapter" aria-labelledby="practice">
   <h2 id="practice">Practical assignments</h2>

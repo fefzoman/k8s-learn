@@ -8,9 +8,59 @@
 </header>
 <section class="chapter" aria-labelledby="lesson">
   <h2 id="lesson">Lesson</h2>
-<p>Kustomize patches a base without turning its YAML into a template language. Helm renders a chart from templates and values and tracks release revisions; rollback reapplies an earlier revision, not an earlier database. An operator watches a custom resource (CR): the CRD describes the API and schema; the controller implements behavior. A finalizer delays deletion until cleanup completes. Status conditions are the result of reconciliation, not part of desired state.</p>
-<p>Ask who acts after your command exits. Rendering an overlay merely prints YAML; applying it submits objects. Helm records a release and can restore an earlier rendered revision. An operator keeps acting after installation: an accepted Certificate can remain unready until a usable issuer exists. Predict which of these tools can repair an absent target Secret without a second command from you.</p>
-<p>For cert-manager, a namespaced Issuer is only usable in its namespace. A Certificate references an issuer and names a target TLS Secret. An accepted CR can still be unready because the controller cannot resolve a reference.</p>
+<p>Copying <a href="../../control-loop/deployments/index.html#release-model">the web Deployment</a> into every environment starts cheaply, but a later probe repair may reach one copy and miss the others. Keep one intended workload model and express deliberate variation. Rendering generates API objects before submission; reconciliation keeps a resource-specific invariant after submission. Choose tools by which boundary you need to manage.</p>
+<h3 id="render">Rendering and release history solve different problems</h3>
+<p>Kustomize patches resource YAML and applies transformations such as namespace or labels. A base contains reusable resources; an overlay references the base and layers patches. It doesn't require embedding template syntax throughout manifests. Starting with the Deployment document alone from the release fixture, save it as <code>base/deployment.yaml</code>. Write the following two kustomizations in the named directories. The patch identifies the target by group/version, kind and name; it changes an integer rather than duplicating the Pod template.</p>
+<pre><code># base/kustomization.yaml
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [deployment.yaml]
+
+# overlays/small/kustomization.yaml
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../../base]
+patches:
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: web
+      spec:
+        replicas: 1</code></pre>
+<p><code>kubectl kustomize overlays/small</code> renders without submitting. Review the rendered selector and template, then <code>kubectl --context=fleet -n LAB_NAMESPACE apply -k overlays/small</code> sends objects to normal admission. A patch that targets the wrong name or an immutable selector is not evidence the base is broken; check rendering and server validation independently. Kustomize does not keep a Helm-style release ledger; reverting the source and applying is a separate operation. Applying a directory does not automatically garbage-collect everything removed from it.</p>
+<p>Helm charts bundle templates, default values, metadata and optionally dependencies. The CLI combines a pinned chart version with release-specific values, runs the template engine and submits the rendered objects on install or upgrade. A release is an installation identity (name/namespace), with recorded revisions often stored as Secrets. Chart version, application image version and release revision are distinct. Charts can parameterize large optional features; layering values can also obscure what is actually enabled. Render first with <code>helm template RELEASE CHART --version VERSION -f values.yaml</code> and compare with installed <code>helm get manifest RELEASE</code> and live objects under the same <code>--kube-context fleet</code> and namespace. <code>helm history</code> shows revision and release state, not whether requests succeed. Rollback creates another release revision; migrations, CRDs, external state and generated credentials may require separate recovery. Treat rendered values and histories as potentially sensitive.</p>
+<h3 id="extension">Extend the API when desired state needs ownership over time</h3>
+<p>A CustomResourceDefinition installs an API kind and schema so the API server can validate, persist, list and watch its objects. It does not implement the action in the custom spec. An operator is a controller that observes custom objects, compares spec with actual resources and reconciles dependent objects or external systems. Reuse the <a href="../../control-loop/api-and-reconciliation/index.html#controller-chain">watch and work-queue model</a>: validate first, then observe, then update status based on work that can be retried. Owners can support garbage collection where scope rules permit. A finalizer keeps a deletion pending until cleanup is safe; blindly clearing it can strand external objects or erase data without backup.</p>
+<p>With a compatible cert-manager installation and <code>cert-manager.io/v1</code> served, this namespaced demonstration requests a self-signed certificate. This is not a globally trusted identity; it is useful for observing reconciliation without an external issuer. Do not store the resulting private key in a walkthrough or evidence file.</p>
+<pre><code class="language-yaml">apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: lab-self
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: web-demo
+spec:
+  secretName: web-demo-tls
+  dnsNames: [route.test]
+  issuerRef:
+    name: lab-self
+    kind: Issuer
+    group: cert-manager.io</code></pre>
+<p>The reference selects a namespaced Issuer; ClusterIssuer would have wider scope. The controller creates or manages key/request resources, fulfills the request and writes the target Secret. Its status can lag the spec and it will reconcile renewals independently of Helm. Use <code>kubectl --context=fleet -n LAB_NAMESPACE describe certificate web-demo</code> and inspect conditions and related CertificateRequests. An API <code>no matches for kind</code> happens before reconciliation (CRD missing or version wrong). A persisted Certificate with <code>Ready=False</code> and a request event like “issuer not found” means the resource is served but the controller cannot resolve the requested dependency. A stale Secret can falsely suggest success: use a new Secret name in a separate test and verify readiness and targeted Secret metadata, not private data. Correct the issuer reference, wait for current Ready and verify a TLS client trusts the intended identity only where configured. If there is no status at all, confirm controller deployment, watches and authorization before editing the resource.</p>
+<p>Prefer Kustomize for small environment diffs, Helm for distributable packages with a release lifecycle, and an operator when a domain needs repeated reconciliation such as certificate renewal. These can coexist: Helm installs cert-manager, Kustomize renders the Certificate, and the operator owns the key lifecycle. Keep distinct field ownership to prevent drift fights. Do not uninstall a CRD as an ordinary release rollback; doing so can delete every instance and affect other tenants.</p>
+<h3 id="render-incident">Incident: render succeeded, release still unavailable</h3>
+<p>A chart upgrade changes a controller's replicas from one to two. <code>helm history</code> may show a new revision, even though a new Pod never becomes Ready. Start by comparing <code>helm template</code> for the pinned chart and values, <code>helm get values</code> and installed manifests, then the live Deployment and ownership. Use controlled local capture because templates can contain Secrets. Illustrative: the render has two replicas, live Deployment requests two, ReplicaSet wants two, but events say one pending copy cannot fit CPU. Rolling back might restore previous rollout targets but won't add node capacity. If render has one, check chart's schema/value path instead; a values key silently unused by the template cannot affect execution. Test the actual live field and service rather than assuming a returned command “deployed” means ready.</p>
+<p>For operators, inspect conditions and <code>observedGeneration</code> where the API implements it before reasoning from a stale <code>Ready</code>. A custom resource may have a deletion timestamp and controller-owned finalizer while a dependent external resource remains. Check controller events and access, repair the cleanup dependency first, and verify both API removal and intended retention/deletion. CRD version upgrades can change conversion behavior; a failed conversion webhook can prevent reads and writes independently of a single operator reconcile error. Plan compatible version rollout and preserve objects before removing an old served/storage version.</p>
+<h3>Check your reasoning</h3>
+<details><summary>Predict: chart renders a Certificate but the operator is stopped.</summary><p>With the CRD and admission available the object can persist, but no reconciliation means a missing/stale Secret and status.</p></details>
+<details><summary>Diagnose: live replica count differs from the overlay.</summary><p>Compare the render, context and submitted object, then inspect live field ownership and other controllers such as HPA.</p></details>
+<details><summary>Design: would a template be enough for automatic certificate renewal?</summary><p>Only if another mechanism performs renewal and delivery. Rendering by itself doesn't wake up when expiry approaches.</p></details>
+<p><a href="../node-lifecycle-and-upgrades/index.html#lesson">Lesson 14</a> asks who created the API and node agents these tools depend on and who can safely upgrade them.</p>
 </section>
 <section class="chapter" aria-labelledby="practice">
   <h2 id="practice">Practical assignments</h2>

@@ -8,21 +8,90 @@
 </header>
 <section class="chapter" aria-labelledby="lesson">
   <h2 id="lesson">Lesson</h2>
-<p>NetworkPolicy changes traffic only if the CNI enforces it. A Pod becomes isolated in a direction when selected by a policy for that direction; allowed connections are the union of all matching rules. A connection must be allowed by the source's egress rules and the destination's ingress rules where those directions are isolated. Replies to allowed connections are implicit.</p>
-<p>One peer with both <code>namespaceSelector</code> and <code>podSelector</code> is an AND. Two peer entries are an OR. Rules are L3/L4 controls, not user or HTTP path authorization. <code>ipBlock</code> behavior around address translation can depend on the implementation, so use labels for this Pod-to-Pod lab.</p>
-<p>A default-deny policy is not an overriding firewall rule: selecting all Pods and providing no allows isolates them, but other policies can still grant connections. Start with two real listeners and prove both reachable before adding policy. A timeout alone cannot tell you whether policy, routing or the server caused the failure.</p>
-<p>For example, this ingress rule fragment means a Pod labeled <code>role: producer</code> <em>in</em> a namespace labeled <code>team: ingest</code>, connecting to TCP 8080:</p>
-<pre><code>ingress:
-- from:
-  - namespaceSelector:
-      matchLabels:
-        team: ingest
-    podSelector:
-      matchLabels:
-        role: producer
-  ports:
-  - protocol: TCP
-    port: 8080</code></pre>
+<p>In <a href="../service-discovery/index.html#pod-path">Lesson 09</a>, routing made the web server reachable by default. Now distinguish the ingestion producer from unrelated clients. Tighten which callers may reach the API without changing its IP address, Service or process. The lab adds a second listener to make “same Pod, wrong port” observable; it does not replace the application architecture. API identity in <a href="../../workload-operations/identity-and-access/index.html#request">Lesson 08</a> is separate: a policy permitting packets does not authorize the HTTP operation or authenticate the calling process.</p>
+<h3 id="direction">Compute an allow decision per direction</h3>
+<p>A NetworkPolicy applies to Pods selected by <code>spec.podSelector</code> in the policy's namespace. Pods start non-isolated independently for ingress and egress. A policy selecting the Pod for a direction makes it isolated in that direction; then a new flow must match at least one allow rule across all policies selecting that direction. If the source is isolated for egress and the destination isolated for ingress, both sides have to admit the same connection. Reply packets for allowed connections are implicitly allowed. An empty rules list adds no allows; it does not subtract allows in another policy. Declare <code>policyTypes</code> explicitly: dropping Egress from the types can leave egress open despite an “isolation” name. Changing rules does not have a portable guarantee about existing connections; open a fresh bounded connection each time.</p>
+<p>The API validates and stores intent; a policy-capable CNI observes it and programs the actual enforcement hooks. Apply success is not proof of enforcement. Establish a known-good path, apply a deny with no competing allow and verify with fresh traffic on the configured Minikube CNI. Enforcement timing, host network behavior and translation order differ across plugins. Core NetworkPolicy works on transport-level selectors, not HTTP paths, TLS peer identities or universal DNS name rules; node traffic has exceptions and <code>hostNetwork</code> is not a portable tenant firewall.</p>
+<h3 id="peer-logic">Use labels as a trust input</h3>
+<p>Assume the server Pods have <code>app: ingest-api</code> and listen on TCP 8080 and 8081. The client namespaces carry <code>team: ingest</code> or <code>team: other</code>, and clients have role producer or other. Apply these policies in the API namespace. For this example the API only replies and does not initiate connections; if it later needs a database, add a separate tightly scoped egress and server-side ingress policy.</p>
+<pre><code class="language-yaml">apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-isolation
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: producers-to-api
+spec:
+  podSelector:
+    matchLabels:
+      app: ingest-api
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              team: ingest
+          podSelector:
+            matchLabels:
+              role: producer
+      ports:
+        - protocol: TCP
+          port: 8080</code></pre>
+<p>One peer entry contains both selectors so both must match. Two separate dash entries instead mean namespace OR Pod; a Pod-only peer selects Pods in the policy's own namespace. A namespace-only peer selects all Pods in matching namespaces. An empty peer <code>{}</code> is not the same as omitting all rules: it matches all peers for that rule. Ports can be numeric or named; named ports must correspond to destination ports and implementation support. A rule with no ports list does not impose this port restriction. <code>ipBlock</code> describes a CIDR with optional exceptions, commonly useful for external address space; do not rely on untranslated Service or Pod IP as a portable peer identity. Evaluate policy before/after NAT in the actual dataplane, especially if external client addresses are masked.</p>
+<div class="table-scroll"><table><caption>Expected new TCP connections; client egress is unrestricted here</caption><thead><tr><th scope="col">Source</th><th scope="col">Before any policy, both ports</th><th scope="col">After isolation + allow, 8080</th><th scope="col">8081</th></tr></thead><tbody>
+<tr><th scope="row">Producer in ingest team</th><td>Allow</td><td>Allow</td><td>Deny</td></tr>
+<tr><th scope="row">Other role in ingest team</th><td>Allow</td><td>Deny</td><td>Deny</td></tr>
+<tr><th scope="row">Producer in other team</th><td>Allow</td><td>Deny</td><td>Deny</td></tr>
+</tbody></table></div>
+<h3>Incident: allowed client loses the name but not direct access</h3>
+<p>After verifying the matrix with Pod IPs, restrict the producer's egress to the API and switch the client to the Service name. An illustrative result is <code>wget http://10.244.2.30:8080/</code> returning the marker, but name lookup <code>no servers could be reached</code>. Egress now admits the API tuple but does not admit the DNS query to the resolver. If both numeric paths fail, examine egress and ingress, CNI enforcement and correct destination before calling it DNS. If DNS answers NXDOMAIN immediately, check the name and suffix; that is not evidence of a dropped DNS packet.</p>
+<p>Compare client <code>/etc/resolv.conf</code>, DNS Service/Slices and CoreDNS Pod labels. Compare live YAML plus namespace/Pod labels using <code>kubectl --context=fleet get ns --show-labels</code> and <code>get pods --show-labels</code> in the named lab namespaces. Add egress to the observed resolver for UDP and TCP port 53, including a namespace-and-Pod peer where the dataplane supports it; NodeLocal DNS or a different NAT path can require a different rule. Permit only the necessary API peer/port and test name plus numeric traffic, then rerun the negative matrix. Enforcement may lag writes; wait and retest bounded fresh connections. The minimal fix is not allowing all egress or letting all namespaces reach the API.</p>
+<p>Segment ingress and egress with default isolation and narrowly owned additions. Protect namespace labels and Pod creation rights, because label-based trust is only as strong as the authority changing those labels. Keep a separate genuine authentication control for higher-level authorization. For hostile tenant boundaries evaluate node isolation or separate clusters as well as CNI policies; a compromised node is outside what a normal Pod policy promises. Record the test pair and actual CNI implementation when reviewing changes.</p>
+<h3 id="egress-example">Model DNS as its own dependency</h3>
+<p>For the second part of the lab, suppose the API namespace is <code>api-demo</code>, the client Pod labels include <code>role: producer</code>, and the profile uses normal CoreDNS Pods labeled <code>k8s-app: kube-dns</code> in <code>kube-system</code>. The namespace name label is automatically present on supported Kubernetes releases. Verify both label and namespace assumptions before using this sample, and start from the previously working ingress test. Apply in the producer namespace only. This allows DNS and the expected API backends; other client Pods are outside the example's selection.</p>
+<pre><code class="language-yaml">apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: producers-egress
+spec:
+  podSelector:
+    matchLabels:
+      role: producer
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: api-demo
+          podSelector:
+            matchLabels:
+              app: ingest-api
+      ports:
+        - port: 8080
+          protocol: TCP
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP</code></pre>
+<p>If this manifest yields direct API success but no DNS in your lab, distinguish a selector mismatch from enforcement/NAT behavior. The resolver's IP in <code>/etc/resolv.conf</code> might not equal a DNS Pod IP; determine where the plugin sees it (for example after Service translation versus an intermediate local DNS cache). Try fresh queries to a known existing name and a known miss; use installed tooling, a time bound and both UDP and TCP as appropriate. Confirm labels, observe direct and named HTTP, and use the documented policy for the actual resolver path. Don't broaden egress to the entire system namespace just to recover lookup. DNS itself can disclose traffic intent and be a path for external resolution, so make resolver choice and upstream access part of the tenant threat model, not an accidental exception.</p>
+<h3>Check your reasoning</h3>
+<details><summary>Predict: after adding an empty ingress policy to a selected Pod, does an existing allow disappear?</summary><p>No. The Pod remains isolated, but all applicable ingress allows remain unioned.</p></details>
+<details><summary>Diagnose: only the producer from the wrong team is unexpectedly allowed.</summary><p>Look for a broad matching policy, wrong namespace labels, or selectors split into separate peer entries. Verify the actual source and retest over a fresh connection.</p></details>
+<details><summary>Design: is default deny enough to make namespaces strong tenant boundaries?</summary><p>No. It does not secure API access, node/kernel sharing or workload identity. Protect those boundaries independently.</p></details>
+<p>In <a href="../ingress-gateway-tls/index.html#lesson">Lesson 11</a> add a controlled HTTP entry point. Its proxy Pods become the API's network peers rather than every external client.</p>
 </section>
 <section class="chapter" aria-labelledby="practice">
   <h2 id="practice">Practical assignments</h2>

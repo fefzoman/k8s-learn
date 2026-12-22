@@ -8,9 +8,61 @@
 </header>
 <section class="chapter" aria-labelledby="lesson">
   <h2 id="lesson">Lesson</h2>
-<p>Authentication identifies the caller; authorization evaluates the verb and resource; admission evaluates or changes an authorized object request before persistence. A kubeconfig describes clusters, users and contexts. ServiceAccounts are namespaced identities; a projected short-lived token is a credential, not a permission. Disable token automount for Pods that do not call the API.</p>
-<p>Read each role-based access control (RBAC) grant as three pieces: the ServiceAccount is <em>who</em>, the Role's rules say <em>what</em>, and the RoleBinding joins them <em>where</em>. The empty API group means core resources such as Pods. RBAC does not decide whether a Pod can connect to an application server.</p>
-<p>RBAC grants are additive. A Role applies in one namespace; a ClusterRole can supply rules to a RoleBinding without granting cluster-wide access. A ClusterRoleBinding grants at cluster scope. Subresources are separate permissions: <code>get pods/log</code> is not permission to <code>create pods/exec</code>.</p>
+<p>A teammate needs to inspect the <code>web</code> Pods and logs, and a worker only needs to call the application over HTTP. Giving both the administrator kubeconfig would make every bug or credential disclosure a cluster-wide event. Instead, separate API identity, allowed actions and workload admission. This extends the <a href="../../control-loop/api-and-reconciliation/index.html#api-contract">request contract</a>; it does not change the web Service or its packet path.</p>
+<h3 id="request">Follow a request across trust boundaries</h3>
+<figure class="lesson-diagram"><ol class="diagram-flow"><li>Client chooses context: server and trust settings, user credential, namespace default</li><li>Client verifies server TLS; server authentication maps credentials to a user and groups</li><li>Authorizer evaluates user, groups, verb, group/resource, subresource, namespace and name</li><li>Authorized writes pass applicable mutating and validating admission, then persist</li><li>Controllers observe a successful write later; a successful read returns permitted data</li></ol><figcaption>“Connected,” “authenticated,” “authorized,” “admitted,” and “running” describe different evidence.</figcaption></figure>
+<p>A kubeconfig has <code>clusters</code> (server address and CA trust), <code>users</code> (credential configuration) and <code>contexts</code> linking both with an optional namespace. A context name is only a local alias. A user may authenticate with a client certificate, a token issued by an identity provider, or a configured credential plugin. Kubernetes ordinarily has no built-in human User object; the identity comes from the authentication mechanism. A ServiceAccount is a namespaced API object for processes. Its username is <code>system:serviceaccount:NAMESPACE:NAME</code> and it participates in service-account groups. TLS protects and authenticates the transport; RBAC does not verify certificates, and authentication alone grants no useful application action.</p>
+<p>For <code>GET /api/v1/namespaces/ingest/pods/web/log</code>, the API server authenticates, then authorizes verb <code>get</code>, core group, resource <code>pods</code>, subresource <code>log</code>, name <code>web</code>, namespace <code>ingest</code>. A collection GET maps to <code>list</code>, not get; a watch is another verb. <code>pods/exec</code> is a separate, high-impact subresource and may involve different verbs for different transport methods; do not grant broad <code>pods/*</code> to make logs work. A rejected credential commonly yields 401; a recognized identity lacking authorization typically gets 403. Admission can also reject an authorized write, sometimes with a 403: read the reason and check the identity and operation rather than keying solely on a code. Reads such as ordinary list are not subject to mutating object admission.</p>
+<h3 id="grant">Grant one responsibility</h3>
+<p>RBAC rules are additive allow rules. A Role is namespaced; a ClusterRole can describe cluster-wide resources (such as Nodes) and reusable namespaced permissions. A RoleBinding grants permissions only in its own namespace, including when its reference is to a ClusterRole. A ClusterRoleBinding grants at cluster scope; for namespaced resources that can mean across all namespaces. The subject namespace below is the account's identity, not the location of the granted permission. Use these documents with an explicit, newly created namespace <code>ingest</code> on the disposable <code>core</code> profile.</p>
+<pre><code class="language-yaml">apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: observer
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: observe-web
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: observe-web
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: observe-web
+subjects:
+  - kind: ServiceAccount
+    name: observer
+    namespace: ingest</code></pre>
+<p>These lists use the empty string for the core group, not <code>v1</code>. Omitted verbs are not implicit grants. <code>roleRef</code> is immutable; bind a different role by deliberately replacing the binding. Kubernetes can aggregate labeled ClusterRoles into an aggregate role using selectors; this means changes to contributing roles can widen every binding to that aggregate. Editing a Kubernetes-managed default role without understanding reconciliation can be reverted or re-expanded. Review effective grants, not just one manifest. Least privilege includes denying unneeded Secret access, exec, binding/impersonation privileges and the ability to create arbitrary workloads with powerful service accounts.</p>
+<p>Service account tokens are commonly projected as short-lived, audience-specific credentials bound to a Pod; kubelet refreshes them through TokenRequest so a client must reread the file. Setting <code>automountServiceAccountToken: false</code> on a Pod without an API client avoids automatic default token projection; a Pod-level setting takes precedence over the ServiceAccount default. A workload can still get credentials by other explicit means, so check the live mounts and prove the default file is absent without printing content. Do not create long-lived token Secrets for convenience.</p>
+<h3>Incident: Pods list successfully but logs are forbidden</h3>
+<p>Baseline the same account and context. Use impersonation only with the authorized administrator of your disposable cluster; the administrator must be allowed to impersonate. Run an actual list and compare the specific decisions. A <code>can-i</code> result is point-in-time authorization evidence, not proof that a Pod or its logs exist, or that an actual write would pass admission.</p>
+<pre><code class="language-sh">kubectl --context=core -n ingest auth can-i list pods --as=system:serviceaccount:ingest:observer
+kubectl --context=core -n ingest auth can-i get pods --subresource=log --as=system:serviceaccount:ingest:observer
+kubectl --context=core -n ingest auth can-i create pods --subresource=exec --as=system:serviceaccount:ingest:observer
+kubectl --context=core -n ingest get pods --as=system:serviceaccount:ingest:observer
+kubectl --context=core -n ingest describe rolebinding observe-web</code></pre>
+<p>Illustrative before the log rule: list yes, logs no, exec no. Since listing succeeds as the same identity, absent credentials are unlikely; inspect the requested resource and the rule covering it. If both list and logs suddenly fail after a binding edit, compare subject, including namespace, and the referenced Role and binding location. An impersonation refusal is an administrator setup failure, not evidence of the target account's permissions. Add only <code>get</code> for <code>pods/log</code>, then test a real log read for a known Pod, a forbidden exec permission check and a list in another namespace. Prevent drift by testing permission positives and negatives in the delivery process; review who can mutate the binding and record access decisions without capturing tokens.</p>
+<h3 id="review-effective-grants">Review a grant under change</h3>
+<p>Imagine a RoleBinding in <code>ingest</code> references a shared aggregated ClusterRole. Its current contributing rules allow get/list Pods. Another team labels a role contributing <code>get</code> on <code>pods/log</code> to that aggregate; this changes effective grants without editing the ingest RoleBinding. Inspect the aggregate role's selector and its live rules, then repeat <code>auth can-i get pods --subresource=log</code> as the subject in both namespaces. The RoleBinding still scopes the grant to ingest, but a separate ClusterRoleBinding to the same aggregate would have a wider effect. Namespaces, bindings and aggregation are independent dimensions of the authorization outcome. Use dedicated purpose-specific Roles where a shared aggregate can evolve beyond the responsibility.</p>
+<p>A projected ServiceAccount token is suited to a bounded audience and expiry. A client that reads the file once and caches the token can start returning authentication errors long after the Pod was healthy. Compare error time, service identity and projected volume configuration without printing the credential. If a fresh process using the same mounted file works while the long-running client reports expired credentials, validate token reload before changing any permissions. A recognized caller with a 403 for the same API verb suggests authorization, not token expiry; staged access tests should force a fresh connection and prove both read and denial. For applications that don't need the API, subject removal plus disabled token automount is simpler than handling lifecycle correctly.</p>
+<h3>Check your reasoning</h3>
+<details><summary>Predict: a ClusterRole for Pods is referenced by a RoleBinding. Can its subject list across namespaces?</summary><p>Not by that binding. Its grants are restricted to the namespace holding the RoleBinding; other grants may independently allow more.</p></details>
+<details><summary>Diagnose: can-i says yes, creating a Pod reports quota exceeded.</summary><p>Authorization and admission answer different questions. The request is permitted but the object does not meet namespace resource policy.</p></details>
+<details><summary>Design: should a web reader use the Deployment administrator's token?</summary><p>No. Give the reader only required actions, and disable token automount for processes that do not call the Kubernetes API.</p></details>
+<p><a href="../../networking-storage/service-discovery/index.html#pod-path">Lesson 09</a> follows a different request plane: application packets. An API Role does not decide which Pods may open a TCP connection.</p>
 </section>
 <section class="chapter" aria-labelledby="practice">
   <h2 id="practice">Practical assignments</h2>

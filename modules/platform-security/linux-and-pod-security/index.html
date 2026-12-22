@@ -8,9 +8,54 @@
 </header>
 <section class="chapter" aria-labelledby="lesson">
   <h2 id="lesson">Lesson</h2>
-<p>These controls answer different questions. UID is the process's user identity; capabilities divide privileged kernel operations; <code>allowPrivilegeEscalation: false</code> prevents gaining additional privileges through a later exec. Seccomp filters system calls, the operations a process asks the Linux kernel to perform. AppArmor applies a kernel security profile to accesses such as files. Do not treat a non-root UID as evidence that any of the other controls is active.</p>
-<p>Admission answers whether Kubernetes will accept the Pod; the node and runtime decide whether it can start and what the process can actually do. A read-only root filesystem also needs an explicit writable mount if the application creates temporary files. <code>RuntimeClass</code> selects a configured node runtime handler; declaring it alone does not install or enable a sandbox.</p>
-<p>Pod Security Admission evaluates namespace policy against Pod Security Standards. Restricted policy requires settings such as non-root, a permitted seccomp profile, no privilege escalation and dropping <code>ALL</code> capabilities for Linux containers. It does not itself require a read-only root filesystem or guarantee appropriate application behavior.</p>
+<p>Even an approved image can contain a broken program or handle untrusted input. If the API needs to listen on 8080 and write scratch files, it need not inherit node mounts or broad kernel privileges. Build on the <a href="../../control-loop/linux-and-containers/index.html#kernel">Linux process model</a> and <a href="../cluster-hardening/index.html#trust">threat boundaries</a>. The intended security property is limited authority at runtime while the workload remains useful.</p>
+<h3 id="enforcement">Admission approves a spec; kernel and runtime enforce behavior</h3>
+<p>A numeric UID/GID controls file identity and permissions; root is not simply a privileged boolean, and mapping can differ with user namespaces. Linux capabilities divide traditionally privileged operations. Drop ALL when the application doesn't need them, then add only justified capabilities where policy allows. Listening above port 1024 avoids relying on a capability or namespace settings for low ports. <code>allowPrivilegeEscalation: false</code> sets no-new-privileges behavior for ordinary containers, preventing acquisition through mechanisms such as a setuid executable. It does not remove privileges already granted; don't pair a restrictive spec with privileged mode or excessive capabilities. <code>readOnlyRootFilesystem</code> makes the root mount read-only but named volumes can remain writable. A host mount or runtime socket gives the process a path outside normal filesystem isolation; avoid them for app Pods.</p>
+<p>Seccomp filters system calls, not filesystem paths. <code>RuntimeDefault</code> uses the runtime's bundled profile; its specific allow set can differ by runtime and version. <code>Localhost</code> profiles require matching files on eligible nodes and can break on app or library upgrades. AppArmor, where enabled by the node, restricts operations such as access to paths according to a profile. In Kubernetes v1.35 use <code>appArmorProfile</code> and choose an installed profile; explicit RuntimeDefault can prevent startup on an unsupported node. Do not claim a profile is enforced from an admitted YAML field alone. Measure a useful positive behavior and controlled negative behavior without attempting to escape the sandbox.</p>
+<p>Pod Security Standards define Privileged, Baseline and Restricted policies. Pod Security Admission evaluates the Pod specification against namespace labels; <code>enforce</code> blocks, <code>warn</code> reports warnings and <code>audit</code> annotates audit output. Pin the policy version for reproducible rollouts and review it during upgrades. Enforcement applies to Pod admission, so a Deployment can be accepted while its ReplicaSet is refused Pods. Existing Pods are not retroactively rewritten or stopped. Restricted requires controls including non-root, privilege escalation disabled, seccomp and capability limits on Linux; it does not require a read-only root mount, which is an additional workload decision. RuntimeClass selects a configured handler and can add scheduling and Pod overhead; an object name is not installation of a handler. An alternative runtime can add a stronger boundary at the cost of startup, feature compatibility and overhead.</p>
+<h3 id="restricted-workload">Build a small working workload</h3>
+<p>Apply to a fresh disposable namespace after labeling it <code>pod-security.kubernetes.io/enforce=restricted</code> and pinning <code>pod-security.kubernetes.io/enforce-version=v1.35</code> for a v1.35 lab. This BusyBox web stand-in leaves the same HTTP obligation but lets the chapter isolate effective UID, writable scratch and read-only root. The integer IDs intentionally match; <code>fsGroup</code> influences supported volume ownership/permissions and adds the group to the process's supplementary groups; it does not chown the image root filesystem.</p>
+<pre><code class="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: guarded-web
+spec:
+  automountServiceAccountToken: false
+  securityContext:
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: web
+      image: busybox:1.36
+      command: ["sh", "-c", "echo ready &gt; /scratch/index.html; exec httpd -f -p 8080 -h /scratch"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]
+      ports:
+        - containerPort: 8080
+      readinessProbe:
+        httpGet:
+          path: /
+          port: 8080
+      volumeMounts:
+        - name: scratch
+          mountPath: /scratch
+  volumes:
+    - name: scratch
+      emptyDir: {}</code></pre>
+<p>Server dry-run a copy with an omitted capability drop or another intentionally noncompliant field; do not persist the comparison. The refusal is API evidence that the namespace policy is active. Apply the compliant object and inspect <code>describe pod guarded-web</code>. From the authorized local lab run <code>exec guarded-web -- id</code>, test a new file under <code>/scratch</code>, attempt a harmless write under <code>/tmp</code>, and fetch HTTP over loopback. Illustrative: UID/GID 10001, scratch write succeeds, root write fails “Read-only file system,” HTTP returns <code>ready</code>. Compare with a disposable writable-root variant under the same identity to distinguish file permissions from mount mode. On Linux <code>/proc/1/status</code> can show UID, CapEff, NoNewPrivs and Seccomp; these do not prove every syscall/path rule or a specific profile's full contents.</p>
+<p>Incident: a compliant Pod accepted but stays ContainerCreating after referencing a RuntimeClass with an absent handler. Read sandbox/kubelet events; the policy may be healthy while the node cannot instantiate the handler. A missing RuntimeClass object can cause failure before scheduling instead. If the container starts then exits with file errors, inspect its configured scratch path and supported volume permissions. Correct the node handler/placement when promised, or report unavailability rather than weakening the namespace. Verify admitted compliant Pods, actual runtime behavior and repeated HTTP success under unchanged policy. Centralize supported node profiles and roll out changes in a canary namespace; a large custom profile fleet creates configuration and compatibility cost.</p>
+<h3>Check your reasoning</h3>
+<details><summary>Predict: setting runAsNonRoot makes root-owned files writable?</summary><p>No. It prevents startup as root; access still depends on file permissions and supported mounted volume ownership.</p></details>
+<details><summary>Diagnose: Deployment exists but no Pods after enabling Restricted.</summary><p>Inspect ReplicaSet FailedCreate events. If Pod creation was rejected, there is no process or kernel denial to debug.</p></details>
+<details><summary>Design: can RuntimeClass substitute for minimum RBAC and a narrow Pod spec?</summary><p>No. It changes the runtime boundary, not the permissions and trust you grant to workloads through other paths.</p></details>
+<p><a href="../secrets-and-mtls/index.html#lesson">Lesson 21</a> gives those restricted processes only the application credentials they need and verifies trust across links.</p>
 </section>
 <section class="chapter" aria-labelledby="practice">
   <h2 id="practice">Practical assignments</h2>

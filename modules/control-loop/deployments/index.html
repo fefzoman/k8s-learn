@@ -8,8 +8,133 @@
 </header>
 <section class="chapter" aria-labelledby="lesson">
   <h2 id="lesson">Lesson</h2>
-<p>A Deployment reconciles a replica target through ReplicaSets. A Pod template change creates a new revision; scaling alone does not. <code>maxSurge</code> permits extra replicas during a rolling update; <code>maxUnavailable</code> limits the number that can be unavailable. With three replicas, surge 1 and unavailable 0, a new replica should become available before an old healthy replica is removed. There must be capacity for the surge.</p>
-<p>Startup probes delay other probes until startup succeeds. A Pod can be <code>Running</code> because its processes started but not <code>Ready</code> to receive requests. A failing readiness probe removes a Pod from normal Service routing; it does not restart the container. A liveness failure can trigger a restart. A shared dependency outage belongs in readiness only if the server cannot usefully handle traffic; tying liveness to the dependency may restart otherwise healthy containers.</p>
+<p>In <a href="../pod-lifecycle/index.html#lesson">Lesson 03</a>, one Pod prepared a file before the web server started. Now suppose three copies are serving users and the next release changes both application code and the health endpoint. Replacing all Pods together admits a gap in capacity. Updating a process in place makes it hard to tell which version is running or recover a repeatable previous version. Keep the <code>web</code> Service and its selector fixed; change the template from which Deployment replicas are produced. Predict both whether the release converges and whether users keep receiving responses while it does.</p>
+<h3 id="release-model">Version populations, not mutable servers</h3>
+<p>The <a href="../api-and-reconciliation/index.html#controller-chain">Deployment controller</a> manages the desired counts of its ReplicaSets; each ReplicaSet reconciles its own Pods. An update to <code>spec.template</code>, including its labels, image or probe configuration, triggers a rollout. The controller computes a template hash and uses it in labels and selection so old and new ReplicaSets don't count one another's Pods. It can reuse an existing matching template, for example on rollback. Changing only <code>replicas</code> does not produce a revision. Changing a referenced ConfigMap's contents in place also does not change a template; a versioned name or an annotation in the template can deliberately trigger replacement.</p>
+<p><code>RollingUpdate</code> is the default strategy. Its two budgets are calculated against the desired count. <code>maxSurge</code>, an integer or percent string, bounds the extra desired Pods above the target; a percentage rounds <em>up</em>. <code>maxUnavailable</code>, also integer or percent string, bounds how far below target availability the rollout may deliberately go; a percentage rounds <em>down</em>. The defaults are 25% each and both must not resolve to a rollout that cannot progress. These settings constrain controller actions, not failures: three healthy replicas can still vanish in a node outage. <code>Recreate</code> scales down old replicas before bringing up the new revision in an upgrade, which can be appropriate when versions cannot overlap, at the cost of an interruption. It is not a distributed lock and does not guarantee single-process execution after every kind of manual deletion or node failure.</p>
+<div class="table-scroll"><table><caption>Budget calculations before applying</caption><thead><tr><th scope="col">Count and strategy</th><th scope="col">Maximum rolling target</th><th scope="col">Minimum availability during voluntary changes</th></tr></thead><tbody>
+<tr><th scope="row">3; surge 1, unavailable 0</th><td>4</td><td>3; need one spare slot before replacing a healthy old copy</td></tr>
+<tr><th scope="row">3; default 25% / 25%</th><td>3 + ceil(0.75) = 4</td><td>3 − floor(0.75) = 3</td></tr>
+<tr><th scope="row">5; default 25% / 25%</th><td>5 + ceil(1.25) = 7</td><td>5 − floor(1.25) = 4; controller can remove one old copy while new ones warm up</td></tr>
+<tr><th scope="row">3; surge 0, unavailable 1</th><td>3</td><td>2; old capacity can be released to fit a new replica</td></tr>
+</tbody></table></div>
+<p>Ready is a Pod condition; Available is a Deployment count that includes readiness sustained for <code>minReadySeconds</code> (an integer in seconds, default zero). If the new Pod is ready at t=20 and the value is 10, it cannot contribute to Deployment availability before t=30; a brief failure resets the interval. The Service can route to that Pod as soon as it is ready and the endpoint view has propagated. Therefore a longer availability window protects against rapid removal of old capacity but does not by itself keep traffic off the new copy during warm-up. <code>progressDeadlineSeconds</code> (default 600, greater than <code>minReadySeconds</code>) reports lack of rollout progress. Progress includes events such as creating or scaling a ReplicaSet and new Pods becoming available, so this is not simply an absolute timer from the first command. After reporting <code>ProgressDeadlineExceeded</code>, the controller keeps reconciling; Kubernetes does not automatically undo the release.</p>
+<h3 id="health-contract">Three questions for the kubelet</h3>
+<p>The kubelet evaluates probes on the assigned node. An HTTP probe normally connects directly to the Pod IP, not through the Service; status codes 200–399 are success. A TCP probe only tests whether a socket can connect. An exec probe starts a command inside the container and uses its exit status. Native gRPC probes check the application health protocol. A good check is cheap enough to run repeatedly and measures a reason to take the specific action it controls.</p>
+<div class="table-scroll"><table><caption>Probe choices change different parts of the system</caption><thead><tr><th scope="col">Probe</th><th scope="col">Question</th><th scope="col">Consequence after failure threshold</th></tr></thead><tbody>
+<tr><th scope="row">Startup</th><td>Has initialization finished?</td><td>Until one success, readiness and liveness are held back. Persistent startup failure causes restart according to the workload restart policy.</td></tr>
+<tr><th scope="row">Readiness</th><td>Should this instance receive traffic?</td><td>Container is not ready; Pod readiness can become false. Normal Service routing stops using the endpoint after reconciliation. No restart for readiness alone.</td></tr>
+<tr><th scope="row">Liveness</th><td>Would restarting the process fix this failure?</td><td>Kubelet stops the container; a Deployment's Always policy restarts it. Failures can form a restart loop with backoff.</td></tr>
+</tbody></table></div>
+<p><code>periodSeconds</code> controls the nominal cadence (default 10); <code>timeoutSeconds</code> is the per-attempt timeout (default 1); <code>failureThreshold</code> counts consecutive failures (default 3). A readiness check can run more frequently while the container is unready; do not use these settings as millisecond timing promises. <code>successThreshold</code> defaults to one and must be one for startup and liveness. A readiness check may require multiple successes. For a slow boot, a startup allowance of 30 attempts every 5 seconds is roughly 150 seconds; then use faster liveness detection if appropriate. A startup probe aimed at a nonexistent endpoint never enables the other probes; it is not a cure for a mistyped readiness path. A shared database outage belongs in liveness only if a restart actually helps; otherwise the whole fleet can enter synchronized restart loops just when the database returns.</p>
+<h3 id="broken-readiness">Worked release: all containers start, rollout stops</h3>
+<p>Save the standalone demonstration below as <code>release-demo.yaml</code>. It uses nginx's built-in page to isolate the health decision from the init-volume behavior you will test independently in the lab. Here <code>/</code> is both the delivered resource and a known working readiness URL. The named TCP port means the Service and readiness probe still refer to the correct number if the template changes that declaration. The short deadline makes diagnosis visible within a lab; allow margin for expected pulls, initialization, readiness and temporary scheduler delay in production.</p>
+<pre><code class="language-yaml">apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+spec:
+  replicas: 3
+  minReadySeconds: 5
+  progressDeadlineSeconds: 90
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:alpine
+          ports:
+            - name: http
+              containerPort: 80
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 3
+            timeoutSeconds: 1
+            failureThreshold: 2
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+spec:
+  selector:
+    app: web
+  ports:
+    - name: http
+      port: 80
+      targetPort: http</code></pre>
+<p>The resource requests account for a small demonstration, not a sizing recommendation. In a fresh <code>demo04</code> namespace on <code>core</code>, establish a traffic baseline. Stop if namespace creation fails. After the rollout completes inspect the Pod and EndpointSlice counts and use a client inside the cluster, since ClusterIP is ordinarily not a host address.</p>
+<pre><code class="language-sh">kubectl --context=core create namespace demo04
+kubectl --context=core -n demo04 apply -f release-demo.yaml
+kubectl --context=core -n demo04 rollout status deployment/web --timeout=180s
+kubectl --context=core -n demo04 run client --image=busybox:1.36 --restart=Never -- sleep 900
+kubectl --context=core -n demo04 wait --for=condition=Ready pod/client --timeout=120s
+kubectl --context=core -n demo04 exec client -- wget -T 3 -qO- http://web/</code></pre>
+<p>Change the probe path in a working copy from <code>/</code> to <code>/missing</code> and reapply it to the same namespace. Do not change the Service, replicas, image or requests. Before applying, predict the stable states below. Assume all old replicas stay healthy, one extra fits, no autoscaler, no concurrent writes, and observations after each relevant controller has caught up. The row “created” assumes the new Pod exists but has not passed readiness. Actual watch frames can show intermediate counts.</p>
+<figure class="lesson-diagram"><ul class="diagram-flow"><li>Deployment <code>web</code> → old ReplicaSet (3) and new ReplicaSet (1)</li><li>Old Pods: kubelet probes pass; new Pod: process listens but probe receives 404</li><li>Service selector matches both groups; EndpointSlices mark only the old group ready</li><li>Client reaches old Pods; availability budget blocks reducing the healthy group</li></ul><figcaption>Ownership drives count; labels and readiness drive ordinary Service backend selection.</figcaption></figure>
+<div class="table-scroll"><table><caption>Expected population timeline for the broken probe</caption><thead><tr><th scope="col">Stage</th><th scope="col">Old Pods</th><th scope="col">New Pods</th><th scope="col">Ready Pods</th><th scope="col">Total Pods</th></tr></thead><tbody>
+<tr><th scope="row">Initial stable</th><td>3</td><td>0</td><td>3</td><td>3</td></tr><tr><th scope="row">New templated replica created</th><td>3</td><td>1</td><td>3</td><td>4</td></tr><tr><th scope="row">New readiness fails</th><td>3</td><td>1</td><td>3</td><td>4</td></tr><tr><th scope="row">No further progress</th><td>3</td><td>1</td><td>3</td><td>4</td></tr>
+</tbody></table></div>
+<p>The API stores a changed template, so the Deployment controller reconciles a new ReplicaSet, but the old group's three replicas already consume the baseline and only one extra is permitted. The scheduler and kubelet can do their jobs: that container can be Running. The kubelet records a failed readiness check because the process returns HTTP 404. The Pod is never Ready, hence never Available; replacing an old replica would drop available count to two, and adding another would exceed surge. EndpointSlices can still contain the new address with <code>ready: false</code> rather than omitting it entirely. With normal Service settings and converged forwarding, regular new connections keep going to healthy copies. An existing connection, stale rules, explicit publish-not-ready behavior or client targeting a Pod directly changes the inference.</p>
+<pre><code class="language-sh">kubectl --context=core -n demo04 get deploy,rs,pods
+kubectl --context=core -n demo04 get endpointslices -l kubernetes.io/service-name=web -o yaml
+kubectl --context=core -n demo04 describe pod NEW_POD
+kubectl --context=core -n demo04 rollout status deployment/web --timeout=130s</code></pre>
+<p>Substitute the newly created Pod name. Illustrative observations from independent views:</p>
+<pre><code>NAME                    READY   UP-TO-DATE   AVAILABLE
+deployment.apps/web     3/3     1            3
+pod/web-new-demo        0/1     Running      0
+Warning  Unhealthy      Readiness probe failed: HTTP probe failed with statuscode: 404
+# From the EndpointSlice entry for the new Pod:
+conditions:
+  ready: false
+  serving: false
+  terminating: false
+# From Deployment status after the progress deadline:
+type: Progressing
+status: "False"
+reason: ProgressDeadlineExceeded</code></pre>
+<p>A 3/3 summary alone is misleading: it measures all available copies, not whether the new version is accepted. A Pending new Pod with <code>FailedScheduling</code> instead means the scheduler could not find capacity or a compatible node; no kubelet probe could have run. A timeout at the client command may precede the controller's progress deadline; fetch the condition to distinguish observer timeout from recorded failure. Here the status code, Pod restart count and path in the live spec identify the failed readiness decision. A Service selector mismatch would instead explain absent selected addresses, including the old healthy copies; it cannot cause that direct kubelet probe to return 404. Confirm the real client can still reach the Service and the new Pod is excluded, not merely that API status says Available.</p>
+<p>Inspect <code>rollout history deployment/web</code> in the same context and namespace, choose the working revision, then undo it. Verify <code>rollout status</code>, matching ready backends and HTTP success again. Fix the saved source and reapply or a later deployment will resurrect the fault.</p>
+<pre><code class="language-sh">kubectl --context=core -n demo04 rollout history deployment/web
+kubectl --context=core -n demo04 rollout undo deployment/web --to-revision=1
+kubectl --context=core -n demo04 rollout status deployment/web --timeout=180s
+kubectl --context=core -n demo04 exec client -- wget -T 3 -qO- http://web/</code></pre>
+<p>Revision 1 assumes this untouched demonstration. Undo restores a Pod template, not a changed Service, external database schema or mutable image tag. Keep a known-good manifest and versioned artifacts. A deadline is an alert and a decision input; an automated rollback policy must also consider whether reverting breaks data compatibility.</p>
+<h3>Budget for the transition and for failure</h3>
+<p>With unavailable set to one, the controller can deliberately reduce old availability to two; that frees rollout room but does not make a wrong endpoint healthy. With failing liveness instead, the new Pod can initially be marked Ready if readiness is not checking the same problem; real requests may hit it between restarts. A working startup check can mask expected slow startup from liveness, but does not fix readiness semantics. A slow preStop or slow process shutdown can leave terminating processes using resources while replacements start. Budget for four active copies plus lingering terminating copies, system reservations and client load; a rollout target is not a hard bound on processes using CPU or memory. At 50m and 32Mi per web Pod, four request 200m and 128Mi before accounting for those other demands. A second wave blocked by scheduler limits is then a capacity issue, not a probe issue.</p>
+<p>Use compatible API and schema changes so old and new versions can run together. Observe requests by version, including latency and errors on new connections, alongside rollout conditions. A single-node Minikube demonstrates replacement but no independent failure domains. Spread enough replicas across nodes or zones to survive the failure you claim to tolerate; verify capacity and request distribution rather than multiplying replicas blindly.</p>
+<h3 id="safe-window">Investigate the release as a time series</h3>
+<p>Imagine the corrected new replica passes at t=18, fails one readiness attempt at t=22, passes again at t=24, and the next replicas take ten seconds to start. The failure threshold decides if a single failure flips Pod readiness at all. If it does flip, deployment availability's five continuous seconds start anew after readiness returns. Before treating erratic client latency as a failed release, align three records: kubelet probe failures and durations, ReplicaSet changes and Pod readiness intervals, and actual client latency/error tallies. For stable measurement use fresh connections at a bounded cadence, count requests sent and responses by version, and report errors with timestamps. A single keep-alive connection may stay pinned to one old replica. A sampled client cannot prove no user had an interruption.</p>
+<p><strong>Second simulation:</strong> with five desired, surge 2 and unavailable 1, two new copies can be requested while the five old copies serve. The controller can step down one healthy old copy before the new ones become available, leaving at least four. After the two new ones become Available, the sum is six; at most two more old available copies can be removed before falling to four. Observed active and terminating numbers may not drop simultaneously, and requests accounted to terminating Pods can still prevent placement. When planning for one broken node, calculate the release budget <em>after</em> the node loss: free CPU/memory, spread constraints, and serving throughput. If your SLO needs three available copies and the system idles at three, no rollout setting creates room for an involuntary loss.</p>
+<div class="table-scroll"><table><caption>Separating similar-looking progress failures</caption><thead><tr><th scope="col">Earliest divergence</th><th scope="col">Evidence</th><th scope="col">First correction to evaluate</th></tr></thead><tbody>
+<tr><th scope="row">ReplicaSet wants a copy; none created</th><td>FailedCreate and admission detail</td><td>Repair resource policy or template, not readiness</td></tr>
+<tr><th scope="row">New Pod created; no node</th><td>FailedScheduling and node budgets</td><td>Reliable spare capacity or revised availability trade-off</td></tr>
+<tr><th scope="row">Node assigned; container waiting</th><td>Pull, sandbox or config event</td><td>Fix image, runtime or dependency before tuning probe timing</td></tr>
+<tr><th scope="row">Pod ready; traffic fails</th><td>Client result, Slice ports, data-plane programming or app logs</td><td>Fix the real path; a healthy probe that misses that path can remain green</td></tr>
+</tbody></table></div>
+<p>When a dependency becomes unhealthy, ask if the replica has any useful degraded behavior. Making all readiness checks fail at the same time may trade a partial application service for no backend at all. On the other hand, declaring readiness unconditionally makes routing deliver traffic to known-broken copies. Use a cheap readiness signal that measures what the receiving client needs and plan a graceful degradation strategy. For risky releases a separate canary workload with version-specific Services and a route split can test a small share of traffic; Deployment surge alone is not traffic weighting. Observability must distinguish canary from stable, and rollback must include the route and any compatibility assumptions.</p>
+<h3>Check your reasoning</h3>
+<details><summary>Predict: Ready becomes true at t=40, then fails at t=43 with minReadySeconds=5. Can this copy release old capacity?</summary><p>No; its initial ready interval was too short for Deployment availability. It may nevertheless have received ordinary Service traffic before the failure propagated.</p></details>
+<details><summary>Diagnose: the deadline expired, new Pods are Pending and events report insufficient CPU. Will relaxing a probe help?</summary><p>No probe has run on an unbound Pod. Check allocatable and already requested resources. Add feasible capacity or reconsider the surge/availability trade-off before changing health checks.</p></details>
+<details><summary>Design: can you use Recreate to serialize an incompatible data migration?</summary><p>It can remove normal version overlap during an upgrade, but it is not a durable migration lock. Use an application/database migration protocol and independently verify schema and rollback compatibility.</p></details>
+<p>Delete only the demonstration namespace you created. In <a href="../../workload-operations/batch-and-node-workloads/index.html#lesson">Lesson 05</a>, replace the server's continuous-availability goal with a finite work contract: completion, not readiness, is the success condition.</p>
 </section>
 <section class="chapter" aria-labelledby="practice">
   <h2 id="practice">Practical assignments</h2>

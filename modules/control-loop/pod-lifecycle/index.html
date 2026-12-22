@@ -8,10 +8,74 @@
 </header>
 <section class="chapter" aria-labelledby="lesson">
   <h2 id="lesson">Lesson</h2>
-<p>What if the web server needs a file before it starts? In the <a href="site.yaml">worked manifest</a>, <code>volumes</code> defines named storage for the Pod, and each container's <code>volumeMounts</code> says where it sees that storage. The seed container writes into <code>/site</code>; nginx sees the same file at a different path because both mounts name the same volume. Containers share mounted volumes, not their entire filesystems.</p>
-<p>Regular init containers run to completion in order before app containers start. A native sidecar is a restartable init container; a log reader can also be an ordinary second app container if it does not need independent startup or shutdown ordering. <code>emptyDir</code> lives for the Pod, so a container restart preserves it but a replacement Pod starts with a new volume. Shutdown shares one grace budget: a <code>preStop</code> hook, if present, runs before the stop signal and consumes part of that budget.</p>
-<p>A ConfigMap is a named set of non-sensitive configuration keys. The sample maps the <code>mode</code> key to both the reader's <code>MODE</code> environment variable and a file named <code>mode</code> under <code>/settings</code>. Predict which value can change while the process and Pod UID stay the same.</p>
-<p>The kubelet can eventually refresh conventional mounted ConfigMap or Secret files, but not environment variables in a process already started or files mounted via <code>subPath</code>. The application still needs to reread a changed file. A Secret is a distinct API object with its own access rules; base64 is not encryption.</p>
+<p>The <a href="../api-and-reconciliation/index.html#first-deployment">first Deployment</a> ran nginx from its image. Now give nginx a generated page and a co-located reader. If each had a separate Pod, networking could still connect them, but they could land on different nodes and the reader could outlive the scratch storage. The Pod is a unit of placement, networking and lifetime; tightly coupled helpers belong together when loss and scaling should be shared. Independently scalable services normally belong in separate Pods.</p>
+<h3 id="sandbox">From bound Pod to serving process</h3>
+<p>The scheduler assigns the Pod, not individual containers. The kubelet resolves config/volume dependencies and requests a runtime sandbox that holds Pod-level settings and the shared network namespace. Creation and setup can be retried, so the named Pod may exist while a sandbox does not. App containers normally share IP, port space, and volumes explicitly mounted in both, not the root filesystem or process IDs (unless configured otherwise). In the <a href="site.yaml">complete site manifest</a>, <code>seed</code> writes an HTML file into volume <code>site</code>; nginx mounts that volume at the directory it serves, while <code>reader</code> uses <code>127.0.0.1</code> to reach nginx. Different mount paths can point to the same backing data. <code>emptyDir: {}</code> selects node-backed scratch with default medium; it exists for a Pod on its node, persists through container restarts and disappears when the Pod is removed. Memory-backed <code>emptyDir</code> consumes memory and needs capacity planning.</p>
+<p>Regular <code>initContainers</code> run in order and must exit successfully before application containers start. They can use different images and mounts; do not give initialization permanent credentials if later processes do not need them. An init script may run again, so write temporary output then rename it and avoid irreversible side effects. A <strong>native sidecar</strong>, stable in Kubernetes 1.33, is an init container with container-level <code>restartPolicy: Always</code>. Once started (and its startup probe passes if specified), later init and app containers can start; it is not required to exit to advance. It stays running independently of the Pod restart policy and is shut down after app containers in reverse sidecar order. A conventional sidecar is another entry in <code>containers</code>; it has no such startup/shutdown ordering and can keep a batch Pod from finishing. The fixture's reader is conventional; it is not a prerequisite of nginx.</p>
+<div class="table-scroll"><table><caption>Several layers report lifecycle state</caption><thead><tr><th scope="col">Layer</th><th scope="col">Interpretation</th></tr></thead><tbody>
+<tr><th scope="row">Pod phase</th><td>Pending includes scheduling or setup; Running permits restarts and does not imply readiness; Succeeded/Failed summarize terminal Pods; Unknown is failure to obtain state.</td></tr>
+<tr><th scope="row">Pod conditions</th><td>PodScheduled, Initialized, ContainersReady and Ready describe distinct milestones. A Pending Pod with a node can still be blocked by init, image or volume setup.</td></tr>
+<tr><th scope="row">Container state</th><td>Waiting, Running or Terminated; lastState and restartCount explain recurrence. CrashLoopBackOff is a reported waiting reason, not a Pod phase.</td></tr>
+</tbody></table></div>
+<p>Pod-level <code>restartPolicy</code> defaults to Always; OnFailure retries unsuccessful exits, Never does not restart app containers. A Deployment uses Always; a finite Job uses OnFailure or Never. Retrying with backoff avoids restarting in a tight loop but does not correct bad configuration. Replacement by an owner, in contrast, creates a new Pod identity and storage lifetime.</p>
+<h3 id="configuration">Configuration crosses a boundary before it is used</h3>
+<p>ConfigMaps carry non-sensitive key/value data. Secrets have separate access rules and types; encoded <code>data</code> is base64, not encryption, and <code>stringData</code> lets a client submit text without making it appropriate for Git. The Pod names a source in its own namespace. <code>env.valueFrom.configMapKeyRef</code> resolves a string into the start environment; <code>secretKeyRef</code> uses the same idea for a Secret. A volume presents keys as files; <code>items</code> selects keys and sets relative file paths. A <code>projected</code> volume combines sources such as a ConfigMap, Secret, Downward API metadata and service account token in one directory. Use unique paths and permissions matching the consumer; a read-only mount stops writes through that mount, not unauthorized reads via the API. Required missing objects or keys can stop container creation; optional references trade fail-fast checks for application defaults and must be chosen deliberately.</p>
+<p>In <code>site.yaml</code> the reader gets both <code>MODE</code> and <code>/settings/mode</code> from the same object. The kubelet first fetches the data and supplies environment values when starting the process. Its periodic synchronization can later project a new version to the volume, commonly by writing a new set and switching symlinks atomically. Existing file descriptors may still refer to old content; reopen a path and explicitly reload or design a watcher that understands this behavior. Environment variables in the running process do not change. A <code>subPath</code> mount pins the file view and does not receive these updates. Refresh timing depends on sync and cache/watch propagation; test a bounded interval, not instantaneous change.</p>
+<h3 id="projection-demo">Worked projection: measure version and lifecycle independently</h3>
+<p>This standalone comparison uses only non-sensitive keys and disables automatic token projection. The real lab mounts a separate synthetic Secret; inspect its access with <code>test -r</code> and effective identity rather than printing a credential. Specify a read-only mount for the consumer and use <code>defaultMode</code> only if file permissions need explicit control. File permission mode and Secret access authorization are different boundaries.</p>
+<pre><code class="language-yaml">apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: web-settings
+data:
+  mode: preview
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: web-config-reader
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - name: reader
+      image: busybox:1.36
+      command: ["sh", "-c", "exec sleep 600"]
+      env:
+        - name: MODE
+          valueFrom:
+            configMapKeyRef:
+              name: web-settings
+              key: mode
+      volumeMounts:
+        - name: combined
+          mountPath: /settings
+          readOnly: true
+  volumes:
+    - name: combined
+      projected:
+        sources:
+          - configMap:
+              name: web-settings
+              items:
+                - key: mode
+                  path: mode
+          - downwardAPI:
+              items:
+                - path: pod-name
+                  fieldRef:
+                    fieldPath: metadata.name</code></pre>
+<p>Save and apply both documents to a fresh lab namespace, noting the Pod UID. <code>kubectl --context=core -n LAB_NAMESPACE exec web-config-reader -- sh -c 'printf "%s " "$MODE"; cat /settings/mode /settings/pod-name'</code> reads a container's configured environment and filesystem. Record the two views before and after changing only the ConfigMap data from <code>preview</code> to <code>stable</code>. Illustrative: first <code>preview preview</code>, later <code>preview stable</code> with unchanged UID. No controller created a new Pod, no process-level environment changed, and a program that never rereads the file could still use old settings even after that file changes. Replace only the test Pod and wait for Ready to observe both paths show <code>stable</code>. Production release policy should choose one model: intentional reload with application evidence, or immutable versioned config plus a reviewed rollout. Combining both without a contract invites inconsistent configuration within one server.</p>
+<h3>Incident: the page never appears</h3>
+<p>In a separate disposable copy of the manifest, imagine that <code>seed</code> expects key <code>edition</code> but reads an absent path and exits nonzero. DNS or nginx probes never caused the problem because app containers have not started. Compare <code>get pod site -o yaml</code> (the init state, exit and <code>Initialized</code> condition), <code>describe pod site</code> (volume events and start/retry activity), and <code>logs site -c seed --previous</code> when a previous container exists. Illustrative: <code>Initialized=False</code>, seed <code>lastState.terminated.exitCode: 7</code>, nginx <code>waiting.reason: PodInitializing</code>. A <code>FailedMount</code> event and no init exit indicates the kubelet never prepared the referenced volume; clean init exit with a 404 from nginx points instead to the mounted path or application config. Restore the file contract, replace only the test Pod if its immutable command changed, then verify Initialized, Ready and an actual loopback request. A successful mount alone does not prove its expected key is readable by the process UID.</p>
+<p>For termination the API sets the deletion timestamp; node and endpoint handling proceed in parallel. The kubelet runs a configured preStop hook before delivering the stop signal when applicable; both hook and shutdown consume the Pod's grace budget (default 30 seconds). Eventually remaining processes are killed if they do not stop. EndpointSlices generally mark terminating endpoints not ready, but propagation is not simultaneous with signal delivery or connection draining. Handle the signal in PID 1, stop new work, allow in-flight operations within a measured budget and use replay-safe writes if forcibly interrupted. Large grace periods can preserve work at the cost of slower replacement and more overlapping capacity. Avoid force deletion of stateful workloads where a disconnected old instance could still write.</p>
+<h3 id="ordered-shutdown">Predict a sidecar's lifecycle before choosing it</h3>
+<p>Imagine the ingestion worker writes a local audit summary and a helper ships it to a known destination. An ordinary init helper that starts a foreground server prevents the worker from starting; an ordinary app sidecar starts without an ordering guarantee and may keep a Job active after its main process exits. On a release that supports native sidecars, run the helper under <code>initContainers</code> with container-level <code>restartPolicy: Always</code>, give it a bounded startup check and share a volume only if both containers need that data. If its startup check passes, the next init entry or app may start. If the helper is merely Running but its startup check repeatedly fails, subsequent containers may still be held back. Inspect <code>status.initContainerStatuses</code>: <code>started: false</code> with restart count increasing is different from a regular init container that is still completing its script. Logs of the correct container and a probe event explain the difference.</p>
+<p>Now predict shutdown before the Pod is deleted. The API marks it terminating, endpoints are reconciled separately, and app containers get their shutdown opportunity before native sidecars receive the stop sequence. This lets a helper finish shipping records from the application's last writes, but it does not provide unlimited grace. If the app consumes almost the entire budget, the sidecar can receive little time, leading to a partial summary. Record timestamps from a harmless workload's signal handler and note last processed work, then verify recovery by replaying the interrupted item. In production, use a durable service or queue rather than treating a sidecar's last network write as a delivery guarantee. The coupling is useful where the parent's readiness, startup and lifetime truly depend on the helper.</p>
+<h3>Check your reasoning</h3>
+<details><summary>Predict: a new ConfigMap version arrives while the reader stays alive.</summary><p>A newly opened mounted file can eventually show the new value; the environment remains as it was at process start. Compare both observations and keep the same UID while measuring.</p></details>
+<details><summary>Diagnose: init has no logs and kubelet reports a missing Secret.</summary><p>Inspect reference name, namespace and key. If volume/config setup never completed, the process had no chance to log.</p></details>
+<details><summary>Design: should a parser that scales with queue depth be an API Pod sidecar?</summary><p>Usually not: its demand and failure lifetime differ from the API. Keep sidecars for helpers whose lifecycle and placement are actually coupled.</p></details>
+<p><a href="../deployments/index.html#release-model">Lesson 04</a> makes this Pod template replaceable without treating every new process as immediately fit for traffic.</p>
 </section>
 <section class="chapter" aria-labelledby="practice">
   <h2 id="practice">Practical assignments</h2>
