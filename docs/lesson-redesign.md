@@ -40,3 +40,12 @@ In this matrix, “gap → treatment” includes missing mechanisms, causal evid
 - [x] Phase 8: static, browser and representative Minikube validation; record scope and gaps.
 - [ ] Final editorial acceptance: not all lessons meet the requested score and category floors. Prioritize the remaining investigations and configuration walkthroughs listed in the [validation report](lesson-validation.md), then rescore actual content.
 - [ ] Finish the unrun add-on, multi-node, stateful, capstone and timed mock scenarios before claiming full practical verification.
+
+## Phases 9–13 continuation
+
+- [x] Phase 9: all 24 lessons read by separate beginner, technical and senior reviewers. See the [pre-edit audit](lesson-depth-audit.md) for findings and the primary reconciliation.
+- [ ] Phase 10: map the significant concepts to required depth and evidence, separate from runtime status.
+- [x] Phase 11, Wave 1 (14, 18, 19): clean-host init/join trace, discovery-to-placement assessment drill and kubelet authentication review. Remaining: mixed-version interruption, full independent timed attempts and edition-specific/live hardening evidence.
+- [ ] Phase 11, Waves 2–5: see the pre-edit audit for the work queue.
+- [ ] Phase 12: practical campaign on a dedicated profile; preserve baseline evidence separately.
+- [ ] Phase 13: independently reassess resulting lessons, review prerequisites and obtain evidence from learners. No automatic promotion based on added text or passing cluster checks.
