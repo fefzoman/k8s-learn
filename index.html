@@ -274,22 +274,50 @@ nav { max-height:calc(100vh - 9rem); overflow-y:auto; scrollbar-width:thin; }
 </style></head>
 <body><a class="skip" href="#main">Skip to content</a><header class="site-header"><a class="brand" href="#main">Technical <span>/</span> notes</a><span class="edition">Document</span><button type="button" class="theme-toggle js-only" id="theme-toggle" aria-label="Switch to dark mode" title="Switch to dark mode" aria-pressed="false"><svg class="theme-sun" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></svg><svg class="theme-moon" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 13.1A9 9 0 0 1 10.9 3.2a9 9 0 1 0 9.9 9.9Z"/></svg></button></header><div class="layout"><aside><div class="menu-heading"><p class="nav-title eyebrow">Contents</p><button type="button" class="menu-toggle js-only" id="menu-toggle" aria-label="Hide contents" title="Hide contents" aria-expanded="true" aria-controls="lesson-menu"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/><path class="menu-chevron" d="m16 9-3 3 3 3"/></svg></button></div><nav id="lesson-menu" aria-label="Contents"><ol><li><a href="#start"><span>01</span>Run your first lab</a></li><li><a href="#roadmap"><span>02</span>Learning path</a></li><li><a href="#pipeline"><span>03</span>Build one pipeline, then harden it</a></li></ol></nav></aside><main id="main"><header class="hero">
   <h1>Kubernetes on Minikube</h1>
-  <p>Learn Kubernetes in six modules and 24 lessons, from your first Pod to operating, recovering and securing a data pipeline. Use the <a href="docs/course-handbook.html">course handbook</a> for setup, reading, progress and timed mocks.</p>
+  <p>Learn Kubernetes in six modules and 24 lessons, from your first Pod to operating, recovering and securing a data pipeline.</p>
 </header>
 
 <section class="chapter" aria-labelledby="start">
   <h2 id="start">Run your first lab</h2>
-  <p>Start with the <a href="docs/course-handbook.html#setup">Minikube setup</a> and use the profile listed for your topic. The core profile is for early exercises, fleet is for multi-node work, and ops, ha, mesh and audit are separate labs for activities that need them. Run one profile at a time and check the context and namespace before making changes.</p>
+  <details>
+    <summary>Minikube setup and lab profiles</summary>
+<p>Install <a href="https://minikube.sigs.k8s.io/docs/start/" target="_blank" rel="noopener noreferrer">Minikube ↗</a>, <a href="https://kubernetes.io/docs/tasks/tools/" target="_blank" rel="noopener noreferrer">kubectl ↗</a>, Docker and Helm. Use a Bash-compatible shell. Check that <code>docker info</code> succeeds before starting a Docker-driver profile. The Docker driver hosts Minikube, while containerd runs Pods inside the nodes. Select another supported driver if needed. All Kubernetes workloads stay in local Minikube profiles. No cloud account is needed.</p>
+<p><b>Version check.</b> The rewritten examples were sampled on Kubernetes v1.35.1; this is a lab baseline, not the exam version. Check the current exam minor in the <a href="https://docs.linuxfoundation.org/tc-docs/certification/faq-cka-ckad-cks" target="_blank" rel="noopener noreferrer">Linux Foundation FAQ ↗</a> before mock exams. Choose a compatible Minikube release and matching kubectl minor. To pin a supported patch, append <code>--kubernetes-version=vX.Y.Z</code> with a real version to a new profile. If the exam minor is unavailable, record the gap and use the closest supported release for general work.</p>
+<h3 id="command-scope">Know where a command runs</h3>
+<p>Your laptop runs <code>kubectl</code> (the Kubernetes client). A Minikube <b>profile</b> is a named local environment. The same-named kubectl <b>context</b> selects its API endpoint and credentials from a kubeconfig file. A Kubernetes <b>namespace</b> groups namespaced objects within that cluster; it is not a Linux process namespace or a substitute for a security policy. Nodes and storage classes are cluster-scoped.</p>
+<p>Replace placeholders such as <code>NAMESPACE</code>, <code>NODE</code> and <code>FILE</code> with actual lab values. Where a lesson shortens a command to <code>get</code>, <code>exec</code> or <code>apply</code>, prefix it with <code>kubectl --context=PROFILE -n NAMESPACE</code> for namespaced work. Verify the target with <code>kubectl --context=PROFILE config view --minify</code> locally (do not save that output as evidence) and <code>kubectl --context=PROFILE get nodes</code>. Create a fresh namespace explicitly and stop if creation fails. Do not change your default context to make a pasted command work.</p>
+<p>Read the failure before continuing: an unreachable API means the profile or client is not ready; a rejected create may leave no object; a created but unready Pod needs <code>describe pod</code> and events before logs can help. Run from the repository root when using repository-relative paths, or from the lesson directory when it uses a sibling file such as <code>site.yaml</code>. If your kubectl is outside the supported version skew, use a matching client (Minikube offers <code>minikube -p PROFILE kubectl -- --context=PROFILE ...</code>) rather than changing the lab YAML.</p>
+<h3>Core · lessons 1–5 and 8</h3><p>Use a new profile name. Confirm that the node is Ready and system Pods settle. The official starting minimum is two CPUs, 2 GB free memory and 20 GB free disk. A host with 16 GB RAM or more is a practical planning target for the later labs. Run one profile at a time. The commands assume these profile names are unused or already dedicated to this course; otherwise choose new names and substitute them consistently.</p>
+<pre><code>minikube start -p core --driver=docker --container-runtime=containerd --cni=calico
+kubectl --context=core get nodes -o wide
+kubectl --context=core get pods -A
+kubectl --context=core version</code></pre>
+<h3>Fleet · multi-node work</h3><p>Use this for scheduling, networking and storage. If capacity is tight, use two nodes and adjust replica spread. For lesson 06 use a clean fleet profile without optional add-ons; do not drain nodes hosting add-on workloads that could be disturbed.</p>
+<pre><code>minikube stop -p core
+minikube start -p fleet --driver=docker --nodes=3 --container-runtime=containerd --cni=calico
+kubectl --context=fleet get nodes -o wide
+kubectl --context=fleet get pods -A</code></pre>
+<p>For lesson 07, run <code>minikube -p fleet addons enable metrics-server</code>. Wait until <code>kubectl --context=fleet top nodes</code> shows samples. For lesson 12, run <code>minikube -p fleet addons enable csi-hostpath-driver</code> and check <code>kubectl --context=fleet get storageclass</code> before using <code>csi-hostpath-sc</code>. Minikube’s default host-path provisioner lacks multi-node support; local CSI storage is still a lab substitute for distributed storage. If repeating maintenance after installing add-ons, use a separate disposable profile instead of disturbing those add-ons or storage.</p>
+<p>See <a href="https://minikube.sigs.k8s.io/docs/tutorials/multi_node/" target="_blank" rel="noopener noreferrer">multi-node guide ↗</a>, <a href="https://minikube.sigs.k8s.io/docs/handbook/network_policy/" target="_blank" rel="noopener noreferrer">network policy setup ↗</a> and <a href="https://minikube.sigs.k8s.io/docs/tutorials/volume_snapshots_and_csi/" target="_blank" rel="noopener noreferrer">CSI instructions ↗</a>. For LoadBalancer access, run <code>minikube -p fleet tunnel</code> in another terminal if the driver requires it. Stop it after testing. For HTTP routing, port-forward the controller Service and send the correct Host header. A direct application port-forward bypasses the route under test.</p>
+<h3>Disposable profiles · operations, HA and security</h3><pre><code># Run the relevant line only. Stop unused profiles first.
+minikube start -p ops --nodes=2 --bootstrapper=kubeadm --container-runtime=containerd --cni=calico
+minikube start -p ha --ha --container-runtime=containerd
+minikube start -p mesh --cpus=4 --memory=6144 --container-runtime=containerd
+minikube profile list</code></pre>
+<p>Use <code>minikube -p ops ssh -n NODE</code> with a node name from <code>kubectl --context=ops get nodes</code>. For lesson 23, follow the <a href="https://minikube.sigs.k8s.io/docs/tutorials/audit-policy/" target="_blank" rel="noopener noreferrer">Minikube audit tutorial ↗</a> before starting a fresh profile named <code>audit</code>. Limit the policy to metadata in the test namespace and confirm API server audit events are arriving. Minikube CLI history is a separate log.</p>
+<aside><b>What the lab cannot certify.</b> Minikube manages bootstrap and parts of the node lifecycle. Clean-host provisioning, manual kubeadm init/join and host package upgrades remain partial rehearsals. Three local control planes share one physical host. A test metadata Service cannot reproduce cloud IAM. Kernel-based controls, sandbox runtimes and Falco depend on driver and kernel support. Keep an explicit list of anything you could only inspect or simulate.</aside>
+<p><b>Reset safely.</b> Check the context and namespace before every change. Use a dedicated namespace per exercise, remove only your resources, revert node labels and taints, and uncordon drained nodes. Use <code>minikube stop -p NAME</code> for a break. Deleting a profile can destroy its data.</p>
+  </details>
   <ol>
     <li>Start with <a href="modules/control-loop/linux-and-containers/index.html">Linux, containers and the first cluster</a>. Then follow the topics below in order. Read each lesson and its topic references, then copy in the <a href="templates/lab.md">lab plan</a> and work through the assignments. For your first diagnosis, follow the <a href="modules/control-loop/api-and-reconciliation/index.html#starter">guided Service incident</a>.</li>
     <li>Record a working baseline before changing anything. Keep the manifests and a sanitized <a href="templates/evidence.md">evidence record</a> in the topic’s folder. If a capability is missing, mark it blocked rather than treating a simulation as a live result.</li>
-    <li>Review the assessment criteria before checking off the topic in the <a href="docs/course-handbook.html#plan">progress checklist</a>. The handbook saves progress when browser storage is available; the repository holds the evidence. Never commit credentials, kubeconfigs, keys, snapshots or raw logs.</li>
+    <li>Review the assessment criteria and record the result in your evidence. Never commit credentials, kubeconfigs, keys, snapshots or raw logs.</li>
   </ol>
 </section>
 
 <section class="chapter" aria-labelledby="roadmap">
   <h2 id="roadmap">Learning path</h2>
-  <p>After setup, complete lessons 1–24 in order. Review your lab evidence before following the next lesson link. The first five modules build toward CKA. The last adds CKS hardening and incident response to the same system. Use the <a href="docs/course-handbook.html#books">reading shelf</a> alongside the topic lessons and their official references.</p>
+  <p>After setup, complete lessons 1–24 in order. Review your lab evidence before following the next lesson link. The first five modules build toward CKA. The last adds CKS hardening and incident response to the same system.</p>
   <h3>Module 1 · Learn the control loop</h3>
   <ol start="1">
     <li><a href="modules/control-loop/linux-and-containers/index.html">Linux, containers and the first cluster</a></li>
@@ -332,7 +360,7 @@ nav { max-height:calc(100vh - 9rem); overflow-y:auto; scrollbar-width:thin; }
     <li><a href="modules/platform-security/incident-response/index.html">Capstone II · Detect and contain an incident</a></li>
     <li><a href="modules/platform-security/cks-assessment/index.html">CKS assessment</a></li>
   </ol>
-  <p>Use the handbook’s <a href="docs/course-handbook.html#exam">timed mock forms</a> for the CKA and CKS assessment topics. Keep separate evidence for each attempt and list any tasks your lab could not support.</p>
+  <p>Use the timed mocks in the <a href="modules/cka-readiness/cka-assessment/index.html#practice">CKA</a> and <a href="modules/platform-security/cks-assessment/index.html#practice">CKS</a> assessment lessons. Keep separate evidence for each attempt and list any tasks your lab could not support.</p>
 </section>
 
 <section class="chapter" aria-labelledby="pipeline">
@@ -356,7 +384,7 @@ nav { max-height:calc(100vh - 9rem); overflow-y:auto; scrollbar-width:thin; }
     </div>
     <figcaption>The API records the input. The worker writes the output and marks the batch complete in the same transaction, so a restart cannot leave those two records out of sync.</figcaption>
   </figure>
-  <p>Keep the <a href="capstone/api/README.md">API</a>, <a href="capstone/worker/README.md">worker</a> and <a href="capstone/manifests/README.md">manifests</a> in the capstone directory. Save the recovery and hardening evidence in the corresponding topic folders. The <a href="docs/course-handbook.html#project">full capstone brief</a> defines the contract and acceptance tests, including how to verify that hardening did not break processing.</p>
+  <p>Keep the <a href="capstone/api/README.md">API</a>, <a href="capstone/worker/README.md">worker</a> and <a href="capstone/manifests/README.md">manifests</a> in the capstone directory. Save the recovery and hardening evidence in the corresponding topic folders. The <a href="capstone/README.md#batch-contract">capstone brief</a> defines the contract and acceptance tests, including how to verify that hardening did not break processing.</p>
 </section>
 </main></div><script>
 const themeToggle = document.querySelector('#theme-toggle');
