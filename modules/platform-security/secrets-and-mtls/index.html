@@ -8,6 +8,7 @@
 </header>
 <section class="chapter" aria-labelledby="lesson">
   <h2 id="lesson">Lesson</h2>
+<p>Separate three changes that are all called rotation: changing the database login, delivering the new value to a running client, and changing the cluster's encryption key for stored API data. Updating a Secret does not update the database or force the client to reload its configuration. Prove the new login works before retiring the old one, and test with fresh connections.</p>
 <p>Secret get, list or watch can reveal contents. Someone able to create Pods in a namespace may be able to mount namespace Secrets even without direct Secret reads. Limit both access paths. At-rest encryption affects storage written by the API server; it does not hide authorized responses or previously unrewritten data. For a rotation plan, provision the new key, keep older keys available for decryption while rewriting existing data, verify and only then retire the old key.</p>
 <p>NetworkPolicy controls reachability; mTLS authenticates peers and encrypts traffic. With an Istio sidecar setup, a server-side STRICT <code>PeerAuthentication</code> rejects plaintext at that workload. Authentication tells you who the peer is, not which application operations the peer is authorized to perform.</p>
 </section>
@@ -17,7 +18,7 @@
 <h3 id="lab-a">A. Change a synthetic database login</h3>
 <p>In a dedicated lab namespace, create a dummy database and two test logins with equivalent minimal access. Mount a Secret file representing the first client credential. Baseline a harmless query; switch to the new login via the mounted file and explicitly reload or replace the client. Test the new login before retiring the old one, keep administrative recovery access and confirm the old login is rejected using a fresh connection. Record return codes and identity names, never values. Review the encryption provider order on paper or via non-secret configuration metadata; do not rotate control-plane keys in this lab.</p>
 <h3 id="lab-b">B. Hold routing constant, change the authentication rule</h3>
-<p>Use the dedicated <code>mesh</code> profile and a compatible sidecar-mode Istio release. Deploy one injected server and two clients, one injected and one unmeshed. Confirm injection and baseline reachability for both before enabling STRICT on the server namespace or the labeled workload. Apply the policy; use new requests with timeouts and inspect peer identity via proxy telemetry. Recheck NetworkPolicy independently if one applies. Remove lab resources and retire synthetic credentials.</p>
+<p>Use the dedicated <code>mesh</code> profile and a compatible sidecar-mode Istio release. Deploy one injected server and two clients, one injected and one unmeshed. Confirm injection and baseline reachability for both with the test server in PERMISSIVE mode before enabling STRICT on the server namespace or the labeled workload. Apply the policy; use new requests with timeouts and inspect peer identity via proxy telemetry. Recheck NetworkPolicy independently if one applies. Remove lab resources and retire synthetic credentials.</p>
 </section>
 <section class="chapter" aria-labelledby="assessment">
   <h2 id="assessment">Assessment criteria</h2>

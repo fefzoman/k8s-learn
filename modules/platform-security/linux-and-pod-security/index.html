@@ -8,7 +8,8 @@
 </header>
 <section class="chapter" aria-labelledby="lesson">
   <h2 id="lesson">Lesson</h2>
-<p>Container UID, Linux capabilities, set-user-ID privilege escalation, seccomp syscall filtering and AppArmor profiles are distinct controls. A read-only root filesystem also needs an explicit writable mount if the application creates temporary files. <code>RuntimeClass</code> selects a configured node runtime handler; declaring it alone does not install or enable a sandbox.</p>
+<p>These controls answer different questions. UID is the process's user identity; capabilities divide privileged kernel operations; <code>allowPrivilegeEscalation: false</code> prevents gaining additional privileges through a later exec. Seccomp filters system calls, the operations a process asks the Linux kernel to perform. AppArmor applies a kernel security profile to accesses such as files. Do not treat a non-root UID as evidence that any of the other controls is active.</p>
+<p>Admission answers whether Kubernetes will accept the Pod; the node and runtime decide whether it can start and what the process can actually do. A read-only root filesystem also needs an explicit writable mount if the application creates temporary files. <code>RuntimeClass</code> selects a configured node runtime handler; declaring it alone does not install or enable a sandbox.</p>
 <p>Pod Security Admission evaluates namespace policy against Pod Security Standards. Restricted policy requires settings such as non-root, a permitted seccomp profile, no privilege escalation and dropping <code>ALL</code> capabilities for Linux containers. It does not itself require a read-only root filesystem or guarantee appropriate application behavior.</p>
 </section>
 <section class="chapter" aria-labelledby="practice">

@@ -9,6 +9,7 @@
 <section class="chapter" aria-labelledby="lesson">
   <h2 id="lesson">Lesson</h2>
 <p>Authentication identifies the caller; authorization evaluates the verb and resource; admission evaluates or changes an authorized object request before persistence. A kubeconfig describes clusters, users and contexts. ServiceAccounts are namespaced identities; a projected short-lived token is a credential, not a permission. Disable token automount for Pods that do not call the API.</p>
+<p>Read each role-based access control (RBAC) grant as three pieces: the ServiceAccount is <em>who</em>, the Role's rules say <em>what</em>, and the RoleBinding joins them <em>where</em>. The empty API group means core resources such as Pods. RBAC does not decide whether a Pod can connect to an application server.</p>
 <p>RBAC grants are additive. A Role applies in one namespace; a ClusterRole can supply rules to a RoleBinding without granting cluster-wide access. A ClusterRoleBinding grants at cluster scope. Subresources are separate permissions: <code>get pods/log</code> is not permission to <code>create pods/exec</code>.</p>
 </section>
 <section class="chapter" aria-labelledby="practice">
@@ -22,7 +23,7 @@
 <section class="chapter" aria-labelledby="assessment">
   <h2 id="assessment">Assessment criteria</h2>
   <p>Use the evidence template to grade each criterion. Mark unsupported or simulated work separately; do not count it as verified. Remove only resources made for this lab and record any retained data or cluster changes.</p>
-<ul><li>A: Show Pod get/list only in the intended namespace and a real cross-namespace Forbidden response.</li><li>B: Submit a before/after matrix covering Pods, logs, exec and Secrets; logs alone gain access, and the wrong subject loses the original grant. Prove the unrelated worker has no auto-mounted token.</li></ul>
+<ul><li>A: Show the added Pod get/list grant is limited to the intended namespace and a real cross-namespace Forbidden response.</li><li>B: Submit a before/after matrix covering Pods, logs, exec and Secrets; logs alone gain access, and the wrong subject loses the original grant. Prove the unrelated worker has no auto-mounted token.</li></ul>
 </section>
 <section class="chapter" aria-labelledby="references">
   <h2 id="references">References and progress</h2>

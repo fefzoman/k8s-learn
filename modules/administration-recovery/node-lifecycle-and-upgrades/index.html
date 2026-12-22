@@ -9,6 +9,7 @@
 <section class="chapter" aria-labelledby="lesson">
   <h2 id="lesson">Lesson</h2>
 <p><code>kubeadm init</code> establishes a control plane; it writes static Pod manifests and PKI artifacts, and records configuration. The kubelet runs the static Pod manifests locally, even as the API endpoint starts. A worker <code>join</code> discovers the API endpoint, trusts its CA and uses bootstrap credentials to establish its node identity. A functional runtime endpoint and compatible cgroup settings are node prerequisites. Do not record token or private-key contents.</p>
+<p>Observe startup in causal order: the node's service manager starts the kubelet, which reads static manifests and asks the runtime to start the local API server and etcd. Their mirror Pods in the API are observations, not the source files you would edit. On a worker, compare the service with the absence of those control-plane manifests.</p>
 <p>Upgrade order is constrained by supported version skew. A production kubeadm sequence plans the next minor, upgrades control-plane instances one at a time, then workers, drains before disruptive node work and verifies API, node and workload health before continuing. Rollback is a recovery plan, not a promise that downgrades are supported.</p>
 </section>
 <section class="chapter" aria-labelledby="practice">
@@ -17,7 +18,7 @@
 <h3 id="lab-a">A. Observe init and join artifacts</h3>
 <p>In the disposable <code>ops</code> profile, inspect <code>kube-system/kubeadm-config</code>, API and etcd static Pod manifests on the control-plane node, kubelet/runtime service status and certificate expiry with the matching <code>kubeadm certs check-expiration</code> if present. Save only component names, flags needed to explain wiring and expiry dates. Add a worker with Minikube, wait for Ready and compare its node role, services and static Pod directory with the control plane.</p>
 <h3 id="lab-b">B. Rehearse the next minor</h3>
-<p>Record starting and target minors against the linked skew and upgrade guides. If supported, inspect <code>kubeadm upgrade plan</code> without applying it. Drain a disposable worker with a bounded timeout and without force, data deletion or eviction bypass; uncordon and verify scheduling. Start a distinct profile for the target minor rather than upgrading <code>ops</code> in place. Use server dry-run and apply representative manifests, check API health and probe the workload. Stop the new profile afterward.</p>
+<p>Record starting and target minors against the linked skew and upgrade guides. If supported, inspect <code>kubeadm upgrade plan</code> without applying it. Use the week 6 <a href="../../workload-operations/placement-and-eviction/index.html#lab-b">inventory and uncordon procedure</a>. Drain a disposable worker with a bounded timeout and without force, data deletion or eviction bypass; uncordon and verify scheduling. Start a distinct profile for the target minor rather than upgrading <code>ops</code> in place. Use server dry-run and apply representative manifests, check API health and probe the workload. Stop the new profile afterward.</p>
 </section>
 <section class="chapter" aria-labelledby="assessment">
   <h2 id="assessment">Assessment criteria</h2>

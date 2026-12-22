@@ -8,7 +8,7 @@
 </header>
 <section class="chapter" aria-labelledby="lesson">
   <h2 id="lesson">Lesson</h2>
-<p>For each hardening change, define who should still succeed and who should fail. Check that the denial occurs at the intended layer: permission denied, admission rejection and unreachable server are not interchangeable. A signed artifact or an encrypted connection also needs a trust policy for the signer or peer. Collect only the evidence required to demonstrate the decision; never put tokens or Secret data into your submission.</p>
+<p>For each hardening change, define who should still succeed and who should fail. Check that the denial occurs at the intended layer: permission denied, admission rejection and unreachable server are not interchangeable. A signed artifact or an encrypted connection also needs a trust policy for the signer or peer. For example, an unmeshed client failing after strict mTLS is useful only if it reached the server before the change and the meshed client still works. Collect only the evidence required to demonstrate the decision; never put tokens or Secret data into your submission.</p>
 <p>Order work to reduce risk: confirm context, measure baseline, make the narrowest change, rerun positive and negative tests, then clean up temporary exceptions or resources. Score missing live evidence as zero for practical credit. Use the actual objectives and permitted references linked in the handbook for certification preparation.</p>
 </section>
 <section class="chapter" aria-labelledby="practice">

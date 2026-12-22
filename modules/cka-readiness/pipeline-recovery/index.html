@@ -9,6 +9,7 @@
 <section class="chapter" aria-labelledby="lesson">
   <h2 id="lesson">Lesson</h2>
 <p>Design for at-least-once delivery: retries are normal. Use a stable idempotency key from the producer and a unique constraint in the database, not an in-memory set on one API replica. Return the existing state on an identical retry and reject a conflicting payload for the same ID. Claim work so two workers cannot commit conflicting outputs; a single transaction links the output insert and completion flag. Test interrupted commits and retries rather than assuming a successful HTTP response means processing finished.</p>
+<p>Walk one input through failure: the API commits batch 17 but its response is lost. Retrying batch 17 finds the existing input. If the worker stops before its output transaction commits, both the output and completion change are rolled back and the input can still be claimed. If it stops after commit, the worker finds completed work. Test both sides of that commit boundary with stable IDs.</p>
 <p>Separate admission, routing, processing and durability signals. A batch can be accepted while the worker is Pending. Measure age of oldest pending input, missing scheduled arrivals and completed outputs alongside HTTP success. A single PostgreSQL Pod with a durable volume survives Pod replacement but is still a node/storage failure domain.</p>
 </section>
 <section class="chapter" aria-labelledby="practice">

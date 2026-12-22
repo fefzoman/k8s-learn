@@ -9,6 +9,7 @@
 <section class="chapter" aria-labelledby="lesson">
   <h2 id="lesson">Lesson</h2>
 <p>CPU is measured in cores (<code>250m</code> = 0.25 core); <code>Mi</code> is a binary memory unit. Scheduler placement uses requests, not observed use. CPU limits typically throttle; crossing a memory limit can cause an OOM kill. Node-pressure eviction is a different mechanism. QoS classes reflect resource settings and influence eviction decisions, but do not protect a container from its own memory limit.</p>
+<p>Read the symptoms in order. If a fourth Pod violates a three-Pod quota, the API denies the create; there is no fourth Pod. An admitted Pod requesting more CPU than a node can offer exists but stays unbound. An OOM kill happens after binding and process start. Lowering requests can affect placement but cannot repair a process exceeding its memory limit.</p>
 <p>A LimitRange can default or bound individual settings at admission; ResourceQuota caps aggregate usage. For CPU utilization, HPA uses usage as a fraction of CPU requests. Four replicas at 75% with a 50% target suggest <code>ceil(4 × 75/50) = 6</code> before maximums, tolerance and stabilization. Missing CPU requests can leave utilization unavailable.</p>
 </section>
 <section class="chapter" aria-labelledby="practice">

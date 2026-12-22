@@ -8,7 +8,10 @@
 </header>
 <section class="chapter" aria-labelledby="lesson">
   <h2 id="lesson">Lesson</h2>
+<p>In week 1 you asked Kubernetes to run one Pod. Now ask it to keep two copies running. The <strong>API</strong> is the interface <code>kubectl</code> talks to; an <strong>object</strong> is a record representing something Kubernetes manages. A <strong>controller</strong> repeatedly compares observed state with requested state and makes a corrective change when they differ. This is <strong>reconciliation</strong>, not a script that runs once. If a managed Pod disappears, the request for two replicas still exists.</p>
 <p>The API server accepts authenticated, authorized and admitted writes and stores cluster state in etcd. A Deployment controller reconciles ReplicaSets; the ReplicaSet controller creates Pods. The scheduler binds an unscheduled Pod to a node. Its kubelet starts containers through the runtime (CRI); the network plugin (CNI) configures Pod networking. Reading an object back proves storage, not that the action has finished.</p>
+<p>Read that chain from left to right: the Deployment describes the application template and how to replace versions; its ReplicaSet maintains the number of matching copies; each Pod is one actual scheduled copy. The scheduler places Pods, not containers or Deployments. Find the first link that did not do its job before changing a manifest.</p>
+<p>A <strong>manifest</strong> is a file describing an object. In Kubernetes YAML, <code>apiVersion</code> and <code>kind</code> identify which schema to use; <code>metadata</code> names the object. Indent child fields with spaces, and use a dash for each item in a list (for example, each container). <code>kubectl apply -f FILE</code> sends the desired fields, not a sequence of shell commands. Client dry-run can generate YAML; server dry-run asks the API to validate and admit the request without persisting it.</p>
 <p><code>spec</code> describes intent, <code>status</code> reports observations, labels support selection, annotations carry non-selector metadata, and owner references link dependents to their controllers. Names are reusable; UIDs identify a particular object instance. A context selects a cluster and user (and possibly a namespace); the same object name in another context might be unrelated.</p>
 </section>
 <section class="chapter" aria-labelledby="practice">
@@ -20,6 +23,7 @@
 <p>In the same namespace, generate a separate Deployment manifest with <code>kubectl --context=core -n drill02 create deployment preview --image=nginx:alpine --dry-run=client -o yaml &gt; preview.yaml</code>. Use <code>kubectl explain deployment.spec</code>, then add a misspelled field and run <code>kubectl --context=core -n drill02 apply --dry-run=server --validate=strict -f preview.yaml</code>. Correct the field, preview with <code>kubectl diff -f preview.yaml</code> (1 means differences), and apply twice. Specify the same context and namespace throughout. Fetch UIDs and desired replicas using JSONPath. Run the starter cleanup only after both labs.</p>
 <h3 id="starter">Guided incident: DNS works but HTTP fails</h3>
 <p>Use the core profile and a fresh <code>drill02</code> namespace. Stop if it already exists. The image tags keep this first exercise short. Record the resolved digests for repeatable runs. If a command fails, investigate before continuing.</p>
+<p>The default <strong>Service</strong> type, ClusterIP, gives replaceable Pods a stable name and virtual IP. In this lab its selector matches key/value labels on Pods; EndpointSlices list the matching addresses, ports and readiness. DNS is the lookup from name to IP; HTTP is the web request made afterward. In this namespace, <code>http://web</code> asks DNS for the Service and then contacts port 80. Week 9 expands this path.</p>
 <h4>1. Establish a working request</h4><pre><code>kubectl --context=core create namespace drill02
 kubectl --context=core -n drill02 create deployment web --image=nginx:alpine --replicas=2
 kubectl --context=core -n drill02 rollout status deployment/web --timeout=180s
@@ -28,13 +32,13 @@ kubectl --context=core -n drill02 run client --image=busybox:1.36 --restart=Neve
 kubectl --context=core -n drill02 wait --for=condition=Ready pod/client --timeout=120s
 kubectl --context=core -n drill02 exec client -- wget -T 3 -qO- http://web
 kubectl --context=core -n drill02 get pods -o wide --show-labels</code></pre>
-<p>The last HTTP request should return the nginx welcome page. If the client cannot reach it, check image pulls, readiness and EndpointSlices before introducing a fault.</p>
+<p>The HTTP request should return the nginx welcome page. If the client cannot reach it, check image pulls, readiness and EndpointSlices before introducing a fault.</p>
 <h4>2. Introduce one change and follow the request</h4><pre><code>kubectl --context=core -n drill02 patch service web --type=merge -p &#x27;{&quot;spec&quot;:{&quot;selector&quot;:{&quot;app&quot;:&quot;wrong&quot;}}}&#x27;
-kubectl --context=core -n drill02 exec client -- nslookup web
+kubectl --context=core -n drill02 exec client -- nslookup web.drill02.svc.cluster.local.
 kubectl --context=core -n drill02 exec client -- wget -T 3 -qO- http://web
 kubectl --context=core -n drill02 get endpointslices -l kubernetes.io/service-name=web -o yaml
 kubectl --context=core -n drill02 describe service web</code></pre>
-<p>Wait a few seconds for reconciliation. The failed HTTP request is intentional. Predict whether DNS will fail as well. Compare the selector, Pod labels and ready addresses. Restore traffic without replacing a Pod or changing DNS.</p>
+<p>The absolute DNS name assumes the default Minikube cluster domain. If you changed it, substitute the domain shown in the client’s <code>/etc/resolv.conf</code>. Wait for the ready addresses to disappear before retesting. The failed HTTP request is intentional. Predict whether DNS will fail as well. Compare the selector, Pod labels and ready addresses. Restore traffic without replacing a Pod or changing DNS.</p>
 <details><summary>Reveal the diagnosis and repair</summary><div class="body"><p>DNS resolves the Service to its cluster IP. Its selector now matches zero Pods, so the controller removes the backend addresses. The Service still exists. Repair the selector and wait for two ready addresses before retesting.</p><pre><code>kubectl --context=core -n drill02 patch service web --type=merge -p &#x27;{&quot;spec&quot;:{&quot;selector&quot;:{&quot;app&quot;:&quot;web&quot;}}}&#x27;
 kubectl --context=core -n drill02 get endpointslices -l kubernetes.io/service-name=web -o yaml
 kubectl --context=core -n drill02 exec client -- wget -T 3 -qO- http://web</code></pre><p>To repeat with a bad targetPort, do so before cleanup and restore it to 80 afterward. This time the ready addresses still exist, but the target port has no listener.</p></div></details>
@@ -47,7 +51,7 @@ kubectl --context=core -n drill02 exec client -- wget -T 3 -qO- http://web</code
 </section>
 <section class="chapter" aria-labelledby="references">
   <h2 id="references">References and progress</h2>
-  <p><a href="../../../docs/course-handbook.html#b1">B1</a> · <a href="../../../docs/course-handbook.html#b2">B2</a> &nbsp; / &nbsp; <a href="https://kubernetes.io/docs/concepts/architecture/" target="_blank" rel="noopener noreferrer">Architecture ↗</a> &nbsp; <a href="https://kubernetes.io/docs/reference/kubectl/quick-reference/" target="_blank" rel="noopener noreferrer">kubectl reference ↗</a></p>
+  <p><a href="../../../docs/course-handbook.html#b1">B1</a> · <a href="../../../docs/course-handbook.html#b2">B2</a> · <a href="../../../docs/course-handbook.html#b4">B4</a> &nbsp; / &nbsp; <a href="https://kubernetes.io/docs/concepts/architecture/" target="_blank" rel="noopener noreferrer">Architecture ↗</a> &nbsp; <a href="https://kubernetes.io/docs/reference/kubectl/quick-reference/" target="_blank" rel="noopener noreferrer">kubectl reference ↗</a></p>
   <p><a href="../../../docs/course-handbook.html#w02">Record evidence reviewed in the progress checklist</a>.</p>
 </section>
 </main></div></body></html>

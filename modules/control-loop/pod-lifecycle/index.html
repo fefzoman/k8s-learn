@@ -8,16 +8,24 @@
 </header>
 <section class="chapter" aria-labelledby="lesson">
   <h2 id="lesson">Lesson</h2>
+<p>What if the web server needs a file before it starts? In the <a href="site.yaml">worked manifest</a>, <code>volumes</code> defines named storage for the Pod, and each container's <code>volumeMounts</code> says where it sees that storage. The seed container writes into <code>/site</code>; nginx sees the same file at a different path because both mounts name the same volume. Containers share mounted volumes, not their entire filesystems.</p>
 <p>Regular init containers run to completion in order before app containers start. A native sidecar is a restartable init container; a log reader can also be an ordinary second app container if it does not need independent startup or shutdown ordering. <code>emptyDir</code> lives for the Pod, so a container restart preserves it but a replacement Pod starts with a new volume. Shutdown shares one grace budget: a <code>preStop</code> hook, if present, runs before the stop signal and consumes part of that budget.</p>
+<p>A ConfigMap is a named set of non-sensitive configuration keys. The sample maps the <code>mode</code> key to both the reader's <code>MODE</code> environment variable and a file named <code>mode</code> under <code>/settings</code>. Predict which value can change while the process and Pod UID stay the same.</p>
 <p>The kubelet can eventually refresh conventional mounted ConfigMap or Secret files, but not environment variables in a process already started or files mounted via <code>subPath</code>. The application still needs to reread a changed file. A Secret is a distinct API object with its own access rules; base64 is not encryption.</p>
 </section>
 <section class="chapter" aria-labelledby="practice">
   <h2 id="practice">Practical assignments</h2>
   <p>Use the profile listed above and a fresh namespace per assignment unless the steps say to reuse one. Use explicit contexts and namespaces. Record the baseline, what you expect to change and the rollback in your lab plan.</p>
 <h3 id="lab-a">A. Build a shared-volume startup dependency</h3>
-<p>In a fresh <code>core</code> namespace, define an <code>emptyDir</code> called <code>site</code>. Use a BusyBox init container to write <code>index.html</code> into it, mount it at <code>/usr/share/nginx/html</code> in nginx, and mount it read-only in a BusyBox companion that periodically reads the page. Fetch the page from an in-cluster client. In a separate Pod copy set the init command to <code>exit 7</code>; inspect init status and logs using <code>kubectl logs POD -c INIT</code>. Repair the manifest and recreate the test copy.</p>
+<p>From this lesson's directory, run the baseline below. Use <code>drill03</code> only if it is unused; stop if creation fails. The reader fetches from nginx over the shared Pod network and should print <code>hello</code>.</p>
+<pre><code>kubectl --context=core create namespace drill03
+kubectl --context=core -n drill03 apply -f site.yaml
+kubectl --context=core -n drill03 wait --for=condition=Ready pod/site --timeout=180s
+kubectl --context=core -n drill03 exec site -c reader -- wget -qO- http://127.0.0.1/
+kubectl --context=core -n drill03 logs site -c reader</code></pre>
+<p>Copy just the Pod document under a different name and set its init command to <code>echo init-failed; exit 7</code>. Apply the copy, predict the web container state and inspect init status and <code>logs POD -c seed</code>. Repair and recreate the copy rather than editing its init command in place.</p>
 <h3 id="lab-b">B. Measure two configuration paths</h3>
-<p>Project the same harmless ConfigMap key as <code>MODE</code> and as a file in a dedicated directory (not a <code>subPath</code>). Update the key from <code>v1</code> to <code>v2</code> and sample both every five seconds for up to three minutes. Replace the Pod and sample again. Mount a synthetic Secret read-only in a separate directory with a file mode matching the container identity; prove readability with <code>test -r</code> and inspect permissions without reading the contents. Remove the test namespace.</p>
+<p>Reuse the baseline. In a local copy of <code>site.yaml</code>, change only <code>mode: v1</code> to <code>mode: v2</code> and apply the copy. Sample with <code>kubectl --context=core -n drill03 exec site -c reader -- sh -c 'echo "$MODE"; cat /settings/mode'</code> every five seconds for up to three minutes. If the file never refreshes, report the timeout. Delete only <code>pod/site</code>, reapply the updated file, wait for Ready and sample again. Mount a synthetic Secret read-only in a separate directory with a file mode matching the container identity; prove readability with <code>test -r</code> and inspect permissions without reading the contents. Remove the test namespace.</p>
 </section>
 <section class="chapter" aria-labelledby="assessment">
   <h2 id="assessment">Assessment criteria</h2>
@@ -26,7 +34,7 @@
 </section>
 <section class="chapter" aria-labelledby="references">
   <h2 id="references">References and progress</h2>
-  <p><a href="../../../docs/course-handbook.html#b1">B1</a> · <a href="../../../docs/course-handbook.html#b3">B3</a> &nbsp; / &nbsp; <a href="https://kubernetes.io/docs/concepts/workloads/pods/" target="_blank" rel="noopener noreferrer">Pods ↗</a> &nbsp; <a href="https://kubernetes.io/docs/concepts/configuration/configmap/" target="_blank" rel="noopener noreferrer">ConfigMaps ↗</a> &nbsp; <a href="https://kubernetes.io/docs/concepts/configuration/secret/" target="_blank" rel="noopener noreferrer">Secrets ↗</a></p>
+  <p><a href="../../../docs/course-handbook.html#b1">B1</a> · <a href="../../../docs/course-handbook.html#b3">B3</a> · <a href="../../../docs/course-handbook.html#b4">B4</a> &nbsp; / &nbsp; <a href="https://kubernetes.io/docs/concepts/workloads/pods/" target="_blank" rel="noopener noreferrer">Pods ↗</a> &nbsp; <a href="https://kubernetes.io/docs/concepts/configuration/configmap/" target="_blank" rel="noopener noreferrer">ConfigMaps ↗</a> &nbsp; <a href="https://kubernetes.io/docs/concepts/configuration/secret/" target="_blank" rel="noopener noreferrer">Secrets ↗</a></p>
   <p><a href="../../../docs/course-handbook.html#w03">Record evidence reviewed in the progress checklist</a>.</p>
 </section>
 </main></div></body></html>

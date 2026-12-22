@@ -8,6 +8,7 @@
 </header>
 <section class="chapter" aria-labelledby="lesson">
   <h2 id="lesson">Lesson</h2>
+<p>Ask two different questions: <em>who sent this request to the API?</em> and <em>what process started in this container?</em> Audit and runtime records provide different evidence. Even a close match in time is only a lead; compare the target Pod and container and record alternative explanations before assigning an actor.</p>
 <p>API audit metadata records the caller, verb, resource, timestamp and outcome without request or response bodies. Rule order matters because the first matching audit rule applies. A runtime alert describes behavior inside a container, which is different from an API authorization decision. Correlate Pod identity, timestamps and audit records; if the actor cannot be attributed unambiguously, state that explicitly.</p>
 <p>Containment changes reachability while preserving legitimate service. NetworkPolicy allows are additive: adding another deny policy does not override an existing allow. Plan a quarantine label ahead of time so isolation excludes the test Pod from allowed peer selectors and from service selection. Already-open connections may behave differently from new ones.</p>
 </section>

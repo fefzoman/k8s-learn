@@ -8,6 +8,7 @@
 </header>
 <section class="chapter" aria-labelledby="lesson">
   <h2 id="lesson">Lesson</h2>
+<p>Trace a release from source to a running Pod: build the artifact, record its exact identity, inspect its contents, verify the signer you trust, then decide what the cluster accepts. A passing admission decision about an image reference cannot answer which packages the build included. In this drill the signature covers the exported archive file, not a live registry reference or everything a Pod later downloads.</p>
 <p>A minimal multistage image can omit build tooling and packages not needed at runtime. An SBOM inventories components; a vulnerability scan matches known findings to that inventory and is not proof that an image is safe. Capture scanner and database version, then prioritize by application exposure, severity and fix availability. A tag can move; an immutable digest fixes the bytes addressed by the reference. Signatures verify artifact integrity and a trusted signer, not freedom from defects.</p>
 <p>ValidatingAdmissionPolicy can enforce object fields using CEL. A policy and matching binding are both necessary. A prefix rule plus a digest pattern is a format/location check, not signature verification. A registry prefix must include the path delimiter, and a useful policy must cover every container list it claims to protect.</p>
 </section>

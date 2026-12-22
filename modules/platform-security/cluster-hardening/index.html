@@ -8,6 +8,7 @@
 </header>
 <section class="chapter" aria-labelledby="lesson">
   <h2 id="lesson">Lesson</h2>
+<p>Start with an asset, a caller and a boundary. For the capstone database, the assets are inputs and outputs; the API and worker are legitimate callers. API permissions protect Kubernetes objects, NetworkPolicy protects connections and the database still checks its own login. A control in one layer is not proof that the others work.</p>
 <p>Constrain API credentials, restrict control-plane and kubelet listener exposure, and segregate trust zones. Evaluate each CIS item against its benchmark version and the implementation; missing evidence is not a pass and a managed component is not automatically inapplicable. A checksum from the trusted release channel checks that the binary matches the published artifact; a checksum offered by the same untrusted download location is not independent assurance.</p>
 <p>Pods can require DNS and API access for legitimate work. Review what they actually need before cutting access. A mock metadata Service tests network reachability only, not any cloud provider's identity rules or link-local path.</p>
 </section>
@@ -17,7 +18,7 @@
 <h3 id="lab-a">A. Inventory and verify safely</h3>
 <p>On <code>ops</code>, record the runtime, Kubernetes version and applicable benchmark version. Inspect relevant kubelet, etcd and API listener settings and the DNS workload configuration without copying credentials. Pick one applicable control and record ID, expected state, observed state and justified classification. Verify a downloaded kubectl binary for your platform against its official published checksum using the linked instructions; do not replace a system binary as part of the lab.</p>
 <h3 id="lab-b">B. Narrow and retest</h3>
-<p>Start from the reader lab's synthetic namespaces and an intentionally overbroad <em>namespaced</em> lab Role (access includes a dummy Secret). Replace it with a Pod reader Role and disable token automount for a worker with no API client. Deploy a labeled fake metadata HTTP Service, establish a baseline from two clients, then selectively restrict the unneeded client with NetworkPolicy while preserving DNS and the allowed client's access. Repeat the trusted Ingress TLS check from the routing lab. Draft a version-skew-aware patch order and validation checkpoints.</p>
+<p>Recreate the <a href="../../workload-operations/identity-and-access/index.html#lab-a">reader lab</a> in new synthetic namespaces on <code>fleet</code> (the originals were on <code>core</code>) and give the test reader an intentionally overbroad <em>namespaced</em> lab Role that can read a dummy Secret. Replace it with a Pod reader Role and disable token automount for a worker with no API client. Deploy a labeled fake metadata HTTP Service, establish a baseline from two clients, then selectively restrict the unneeded client with NetworkPolicy while preserving DNS and the allowed client's access. Repeat the trusted Ingress TLS check from the routing lab. Draft a version-skew-aware patch order and validation checkpoints.</p>
 </section>
 <section class="chapter" aria-labelledby="assessment">
   <h2 id="assessment">Assessment criteria</h2>
