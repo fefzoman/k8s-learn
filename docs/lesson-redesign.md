@@ -49,6 +49,6 @@ In this matrix, “gap → treatment” includes missing mechanisms, causal evid
 - [x] Phase 11, Wave 2 first pass (11–13, 21–24): edge failure ladder, storage handoffs, same-app chart and operator lifecycle, mesh identity and credential ordering, artifact/audit evidence, CKS timed transfer drill. Remaining: live add-on chains, release/certificate coupling and independent mock scoring.
 - [x] Phase 11, Wave 3 first pass (01, 05–06, 15–17, 20): process tree, runtime evidence, controller timing/placement cases, quorum/restoration, eight fault categories and a transaction trace. Remaining: end-to-end pipeline, execution/telemetry of all incidents, and scheduler/privilege variants.
 - [x] Phase 11, Wave 4 first pass (03, 08, 10): container identity and shutdown timing, impersonation fidelity, and fresh-flow policy evidence. Remaining: live sidecar termination, group/token comparisons and alternate CNI enforcement.
-- [ ] Phase 11, Wave 5: correct subtle mechanisms in 02, 04, 07 and 09.
+- [x] Phase 11, Wave 5 first pass (02, 04, 07, 09): write and field-ownership conflicts, Ready versus Available, conservative HPA arithmetic, and named-port/handshake evidence. Remaining: runtime conflict, server-side apply handoff, additional probe variants and alternative dataplanes.
 - [ ] Phase 12: practical campaign on a dedicated profile; preserve baseline evidence separately.
 - [ ] Phase 13: independently reassess resulting lessons, review prerequisites and obtain evidence from learners. No automatic promotion based on added text or passing cluster checks.
