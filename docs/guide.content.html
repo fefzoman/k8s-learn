@@ -1,0 +1,52 @@
+<header class="hero">
+  <h1>Kubernetes on Minikube</h1>
+  <p>A 24-week CKA → CKS workspace. The <a href="kubernetes-minikube-course.html">original course</a> tells you what to practice. This guide tells you where to build it and what to keep as proof.</p>
+</header>
+
+<section class="chapter" aria-labelledby="start">
+  <h2 id="start">Run your first lab</h2>
+  <p>Start with the course’s <a href="kubernetes-minikube-course.html#setup">Minikube setup</a> and use the profile listed for your week. The core profile is for early exercises, fleet is for multi-node work, and ops, ha, mesh and audit are separate labs for activities that need them. Run one profile at a time and check the context and namespace before making changes.</p>
+  <ol>
+    <li>Open your workspace below. Copy the <a href="templates/lab.md">lab plan</a> into it and pick an assignment from the linked course week. For the first diagnosis, follow the <a href="kubernetes-minikube-course.html#starter">guided Service incident</a> in week 02.</li>
+    <li>Record a working baseline before changing anything. Keep the manifests and a sanitized <a href="templates/evidence.md">evidence record</a> in the week’s folder. If a capability is missing, mark it blocked rather than treating a simulation as a live result.</li>
+    <li>Recheck the course’s pass criteria before marking the week complete. The course saves progress in the browser when local storage is available; the repository holds the evidence. Never commit credentials, kubeconfigs, keys, snapshots or raw logs.</li>
+  </ol>
+</section>
+
+<section class="chapter" aria-labelledby="roadmap">
+  <h2 id="roadmap">Choose your weekly workspace</h2>
+  <p>The first five phases build toward CKA. The last adds CKS hardening and incident response to the same system. Each workspace links to the full assignments and pass criteria; use the <a href="kubernetes-minikube-course.html#books">reading shelf</a> alongside them.</p>
+  <ol class="obj-timeline" data-object="timeline" data-source="course-phases">
+    <li><span class="obj-label">Learn the control loop</span> <a href="weeks/01/README.md">Week 01</a> · <a href="weeks/02/README.md">Week 02</a> · <a href="weeks/03/README.md">Week 03</a> · <a href="weeks/04/README.md">Week 04</a></li>
+    <li><span class="obj-label">Operate workloads</span> <a href="weeks/05/README.md">Week 05</a> · <a href="weeks/06/README.md">Week 06</a> · <a href="weeks/07/README.md">Week 07</a> · <a href="weeks/08/README.md">Week 08</a></li>
+    <li><span class="obj-label">Connect and persist</span> <a href="weeks/09/README.md">Week 09</a> · <a href="weeks/10/README.md">Week 10</a> · <a href="weeks/11/README.md">Week 11</a> · <a href="weeks/12/README.md">Week 12</a></li>
+    <li><span class="obj-label">Administer and recover</span> <a href="weeks/13/README.md">Week 13</a> · <a href="weeks/14/README.md">Week 14</a> · <a href="weeks/15/README.md">Week 15</a> · <a href="weeks/16/README.md">Week 16</a></li>
+    <li><span class="obj-label">Prove CKA readiness</span> <a href="weeks/17/README.md">Week 17</a> · <a href="weeks/18/README.md">Week 18</a></li>
+    <li><span class="obj-label">Secure the platform</span> <a href="weeks/19/README.md">Week 19</a> · <a href="weeks/20/README.md">Week 20</a> · <a href="weeks/21/README.md">Week 21</a> · <a href="weeks/22/README.md">Week 22</a> · <a href="weeks/23/README.md">Week 23</a> · <a href="weeks/24/README.md">Week 24</a></li>
+  </ol>
+  <p>Use the course’s <a href="kubernetes-minikube-course.html#exam">timed mock forms</a> in weeks 18 and 24. Keep separate evidence for each attempt and list any tasks your lab could not support.</p>
+</section>
+
+<section class="chapter" aria-labelledby="pipeline">
+  <h2 id="pipeline">Build one pipeline, then harden it</h2>
+  <p>Use the <a href="capstone/README.md">capstone workspace</a> to deliver and recover the pipeline in week 17, then harden that same pipeline in week 23. Follow a batch ID through these four components when checking for lost or duplicated work.</p>
+  <figure data-object="topology" data-source="capstone-data-path">
+    <div class="obj-scroll" role="region" aria-label="Scrollable capstone data-path diagram" tabindex="0">
+      <svg xmlns="http://www.w3.org/2000/svg" class="obj-svg" viewBox="0 0 660 147" role="img" aria-labelledby="pipeline-title pipeline-desc" style="--obj-svg-min:620px">
+        <title id="pipeline-title">Capstone batch data path</title>
+        <desc id="pipeline-desc">The CronJob posts batches to the ingestion API. The API stores inputs in PostgreSQL. Pending rows go to the worker, which commits the output and completion state back to PostgreSQL in one transaction.</desc>
+        <defs><marker id="pipeline-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+        <rect class="node" x="10" y="44" width="100" height="48" rx="8"/><text x="60" y="73" text-anchor="middle">CronJob</text>
+        <rect class="node" x="200" y="44" width="100" height="48" rx="8"/><text x="250" y="73" text-anchor="middle">HTTP API</text>
+        <rect class="node" x="390" y="44" width="100" height="48" rx="8"/><text x="440" y="73" text-anchor="middle">PostgreSQL</text>
+        <rect class="node" x="550" y="44" width="100" height="48" rx="8"/><text x="600" y="73" text-anchor="middle">Worker</text>
+        <path class="edge" d="M110 68 H200" marker-end="url(#pipeline-arrow)"/><text class="edge-label" x="155" y="56" text-anchor="middle">POST batch</text>
+        <path class="edge" d="M300 68 H390" marker-end="url(#pipeline-arrow)"/><text class="edge-label" x="345" y="56" text-anchor="middle">Store input</text>
+        <path class="edge" d="M490 68 H550" marker-end="url(#pipeline-arrow)"/><text class="edge-label" x="520" y="32" text-anchor="middle">Pending rows</text>
+        <path class="edge" d="M600 92 V115 H440 V92" marker-end="url(#pipeline-arrow)"/><text class="edge-label" x="520" y="137" text-anchor="middle">Commit output + completion</text>
+      </svg>
+    </div>
+    <figcaption>The API records the input. The worker writes the output and marks the batch complete in the same transaction, so a restart cannot leave those two records out of sync.</figcaption>
+  </figure>
+  <p>Keep the <a href="capstone/api/README.md">API</a>, <a href="capstone/worker/README.md">worker</a> and <a href="capstone/manifests/README.md">manifests</a> in the capstone directory. Save the recovery and hardening evidence in the respective weeks. The <a href="kubernetes-minikube-course.html#project">full capstone brief</a> defines the contract and acceptance tests, including how to verify that hardening did not break processing.</p>
+</section>

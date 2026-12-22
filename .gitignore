@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+kubeconfig
+kubeconfig.*
+*.key
+*.pem
+*.db
+*.db-*
+*.dump
+*.log
