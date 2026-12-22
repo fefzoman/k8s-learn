@@ -13,28 +13,49 @@
 <p>Recall the network namespace from <a href="../../control-loop/linux-and-containers/index.html#lesson">Lesson 01</a>. A network namespace has its own interfaces, addresses, routing table, sockets and loopback. Pod siblings share that namespace, so <code>127.0.0.1</code> reaches the same Pod, not another Pod on the same node. A common CNI solution connects an interface such as <code>eth0</code> to the node with a virtual Ethernet pair: packets written on one end appear at the other. Implementations can use routing, bridging, tunnels, direct devices or other dataplanes. Kubernetes' model gives ordinary Pods individual routable IPs within the cluster and Pod-to-Pod communication without requiring source NAT, subject to policy; it does not specify the topology, encapsulation, or host-network integration.</p>
 <p>The runtime invokes CNI in typical Linux setups when preparing the sandbox. The plugin arranges the interface and routes and calls its IP address manager (IPAM) to allocate an address from the applicable pool. Setup failure appears as sandbox/CNI events before the application listens. For a direct request, the client kernel uses its route to send the TCP SYN out its Pod interface; the node then forwards to the destination. On one node, the destination is local: a bridge or host routes deliver to the server veth. Across nodes, the source's dataplane must know how to reach the destination prefix or endpoint; the underlying network may carry the packet directly or inside a tunnel. The destination node decapsulates if applicable and forwards into the server namespace. The server kernel matches address and port to a listening socket and returns a SYN-ACK; the client ACK completes TCP before any HTTP request is sent. A reverse route and matching policy matter as much as the forward path.</p>
 <p>Which decisions change when the client uses a Service IP instead of a Pod IP? Follow the forward path, then check what must happen on the way back.</p>
-<figure data-object="topology" data-source="service-forwarding-path">
-  <div class="obj-scroll" role="region" aria-label="Packet forwarding diagram" tabindex="0">
-    <svg xmlns="http://www.w3.org/2000/svg" class="obj-svg" viewBox="0 0 360 344" role="img" aria-labelledby="forwarding-title forwarding-desc" style="--obj-svg-min:300px; max-width:480px; margin-inline:auto">
-      <title id="forwarding-title">Direct Pod and Service forwarding paths</title>
-      <desc id="forwarding-desc">The client sends a packet from its socket through its interface to the source node. For a Service IP, the node selects an endpoint and translates the destination. For a Pod IP, the node forwards without Service translation. A local endpoint is reached on the source node; a remote endpoint is reached through the underlay or a tunnel to the destination node. Both paths deliver through the destination interface to the web listener.</desc>
-      <defs><marker id="forwarding-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
-      <rect class="node" x="84" y="5" width="192" height="32" rx="8"/><text x="180" y="26" text-anchor="middle">Client Pod socket</text>
-      <rect class="node" x="84" y="65" width="192" height="32" rx="8"/><text x="180" y="86" text-anchor="middle">Source node</text>
-      <rect class="node" x="187" y="135" width="167" height="48" rx="8"/><text x="270" y="155" text-anchor="middle">Select endpoint</text><text x="270" y="174" text-anchor="middle">and translate</text>
-      <rect class="node" x="84" y="211" width="192" height="32" rx="8"/><text x="180" y="232" text-anchor="middle">Forward to endpoint</text>
-      <rect class="node" x="187" y="270" width="167" height="32" rx="8"/><text x="270" y="291" text-anchor="middle">Destination node</text>
-      <rect class="node" x="84" y="314" width="192" height="26" rx="8"/><text x="180" y="333" text-anchor="middle">Web Pod listener</text>
-      <path class="edge" d="M180 37 V65" marker-end="url(#forwarding-arrow)"/><text class="edge-label" x="188" y="55">via client interface</text>
-      <path class="edge" d="M104 97 V211" marker-end="url(#forwarding-arrow)"/><text class="edge-label" x="94" y="159" text-anchor="end">Pod IP</text>
-      <path class="edge" d="M256 97 V135" marker-end="url(#forwarding-arrow)"/><text class="edge-label" x="264" y="122">Service IP</text>
-      <path class="edge" d="M256 183 V211" marker-end="url(#forwarding-arrow)"/>
-      <path class="edge" d="M104 243 V314" marker-end="url(#forwarding-arrow)"/><text class="edge-label" x="94" y="281" text-anchor="end">Local</text>
-      <path class="edge" d="M256 243 V270" marker-end="url(#forwarding-arrow)"/><text class="edge-label" x="180" y="255" text-anchor="middle">Remote: underlay</text><text class="edge-label" x="180" y="268" text-anchor="middle">or tunnel</text>
-      <path class="edge" d="M256 302 V314" marker-end="url(#forwarding-arrow)"/>
+<figure class="lesson-diagram vector-figure" data-object="topology" data-source="service-forwarding-path" aria-labelledby="service-forwarding-path-heading">
+  <strong class="diagram-title obj-label" id="service-forwarding-path-heading">The Service changes the destination, not the final listener</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="service-forwarding-path-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 504" width="680" height="504" role="img" aria-labelledby="service-forwarding-path-title service-forwarding-path-desc" style="--obj-svg-min:570px;max-width:680px">
+      <title id="service-forwarding-path-title">The Service changes the destination, not the final listener</title>
+      <desc id="service-forwarding-path-desc">A client at 10.244.1.12 sends either directly to Pod 10.244.2.21 or to VIP 10.96.12.20. For the VIP, example node NAT chooses a backend and rewrites the destination to 10.244.2.21. Either path can reach the endpoint locally or use a destination node. Replies from the selected endpoint on the Service connection appear to the client from the VIP.</desc>
+      <defs><marker id="service-forwarding-path-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker><marker id="service-forwarding-path-change" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="v-accent" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+      <rect class="v-panel" x="214" y="8" width="252" height="60" rx="9"/>
+      <text class="v-label" x="226" y="31" text-anchor="start">Client Pod</text>
+      <text class="v-small" x="226" y="51" text-anchor="start">10.244.1.12</text>
+      <rect class="v-panel" x="12" y="104" width="656" height="135" rx="9"/>
+      <text class="v-tag" x="26" y="125" text-anchor="start">SOURCE NODE</text>
+      <path class="edge" d="M265 68 V85 H169 V138" marker-end="url(#service-forwarding-path-arrow)"/>
+      <path class="edge" d="M415 68 V85 H514 V138" marker-end="url(#service-forwarding-path-arrow)"/>
+      <rect class="v-panel" x="26" y="139" width="292" height="64" rx="9"/>
+      <text class="v-label" x="38" y="162" text-anchor="start">Direct request</text>
+      <text class="v-small" x="38" y="182" text-anchor="start">dst 10.244.2.21 · no Service NAT</text>
+      <rect class="v-core" x="364" y="139" width="290" height="64" rx="9"/>
+      <text class="v-label" x="376" y="162" text-anchor="start">Service request</text>
+      <text class="v-small" x="376" y="182" text-anchor="start">dst 10.96.12.20 → 10.244.2.21</text>
+      <path class="edge" d="M172 203 V222 H509 V203"/>
+      <path class="edge" d="M340 222 V259" marker-end="url(#service-forwarding-path-arrow)"/>
+      <text class="v-mono" x="351" y="256" text-anchor="start">route to backend</text>
+      <path class="edge" d="M340 260 H175 V365" marker-end="url(#service-forwarding-path-arrow)"/>
+      <text class="v-mono" x="163" y="315" text-anchor="end">local endpoint</text>
+      <path class="edge" d="M340 260 H506 V296" marker-end="url(#service-forwarding-path-arrow)"/>
+      <text class="v-mono" x="518" y="283" text-anchor="start">remote endpoint</text>
+      <rect class="v-panel" x="408" y="297" width="212" height="52" rx="9"/>
+      <text class="v-label" x="420" y="320" text-anchor="start">Destination node</text>
+      <text class="v-small" x="420" y="340" text-anchor="start">Underlay or tunnel</text>
+      <path class="edge" d="M506 349 V365" marker-end="url(#service-forwarding-path-arrow)"/>
+      <rect class="v-core" x="97" y="366" width="486" height="64" rx="9"/>
+      <text class="v-label" x="340" y="392" text-anchor="middle">Web Pod · 10.244.2.21</text>
+      <text class="v-small" x="340" y="414" text-anchor="middle">Final listener on either route</text>
+      <rect class="v-soft" x="12" y="445" width="656" height="55" rx="9"/>
+      <text class="v-tag" x="24" y="464" text-anchor="start">SERVICE REPLY • REVERSE TRANSLATION</text>
+      <text class="v-mono" x="24" y="487" text-anchor="start">src 10.244.2.21</text>
+      <path class="v-route" d="M187 483 H316" marker-end="url(#service-forwarding-path-change)"/>
+      <text class="v-mono" x="328" y="487" text-anchor="start">client sees src 10.96.12.20</text>
     </svg>
   </div>
-  <figcaption>Both paths enter the destination Pod through its interface. For a Service connection, reverse translation makes the reply appear to come from the Service IP. Exact hooks, tunnels, and source-address handling depend on the CNI and Service dataplane.</figcaption>
+  <p class="vector-hint">Scroll the diagram if needed to follow every connection.</p>
+  <figcaption>Illustrative addresses. Encapsulation and source-address handling depend on the network and Service dataplane. The shown reverse translation is for the Service connection.</figcaption>
 </figure>
 <p>Picture an interface as the door through which the kernel emits a packet; a route is the rule that chooses the door and next hop for a destination, not an inventory of listening programs. In the common veth model, one end lives inside the Pod and the other in the node, like a virtual cable. The CNI plugin makes the connection and configures how the node reaches Pod addresses; the Service dataplane chooses a backend if the destination was a virtual Service address. For a direct packet the source and destination can stay <code>10.244.1.12 → 10.244.2.21</code> through both nodes. For a Service packet the same source initially aims at <code>10.96.12.20</code>; after backend selection its destination becomes <code>10.244.2.21</code>. An outer tunnel header, when present, uses node addresses to carry that inner packet; removing the outer header is not another Service selection. Ask at each observation point which header and namespace you are looking at.</p>
 <h3 id="virtual-address">The virtual frontend and its backend list</h3>

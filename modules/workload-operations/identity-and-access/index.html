@@ -10,7 +10,48 @@
   <h2 id="lesson">Lesson</h2>
 <p>A teammate needs to inspect the <code>web</code> Pods and logs, and a worker only needs to call the application over HTTP. Giving both the administrator kubeconfig would make every bug or credential disclosure a cluster-wide event. Instead, separate API identity, allowed actions and workload admission. This extends the <a href="../../control-loop/api-and-reconciliation/index.html#api-contract">request contract</a>; it does not change the web Service or its packet path.</p>
 <h3 id="request">Follow a request across trust boundaries</h3>
-<figure class="lesson-diagram"><ol class="diagram-flow"><li>Client chooses context: server and trust settings, user credential, namespace default</li><li>Client verifies server TLS; server authentication maps credentials to a user and groups</li><li>Authorizer evaluates user, groups, verb, group/resource, subresource, namespace and name</li><li>Authorized writes pass applicable mutating and validating admission, then persist</li><li>Controllers observe a successful write later; a successful read returns permitted data</li></ol><figcaption>“Connected,” “authenticated,” “authorized,” “admitted,” and “running” describe different evidence.</figcaption></figure>
+<figure class="lesson-diagram vector-figure" data-object="topology" data-source="api-read-write" aria-labelledby="api-read-write-heading">
+  <strong class="diagram-title obj-label" id="api-read-write-heading">Admission is a write gate, not a read permission</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="api-read-write-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 668 367" width="668" height="367" role="img" aria-labelledby="api-read-write-title api-read-write-desc" style="--obj-svg-min:570px;max-width:668px">
+      <title id="api-read-write-title">Admission is a write gate, not a read permission</title>
+      <desc id="api-read-write-desc">A kubeconfig supplies the server, trust settings, credential, and namespace default. The client verifies the server over TLS. Authentication maps credentials to a user and groups; authorization checks the operation and scope. Allowed reads return data, while writes pass admission before persistence and controllers observe them later.</desc>
+      <defs><marker id="api-read-write-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+      <rect class="v-panel" x="12" y="12" width="202" height="81" rx="9"/>
+      <text class="v-label" x="24" y="35" text-anchor="start">Client / context</text>
+      <text class="v-small" x="24" y="55" text-anchor="start">Server + CA</text>
+      <text class="v-small" x="24" y="74" text-anchor="start">User + default namespace</text>
+      <rect class="v-panel" x="252" y="18" width="170" height="69" rx="9"/>
+      <text class="v-label" x="264" y="41" text-anchor="start">Authenticate</text>
+      <text class="v-small" x="264" y="61" text-anchor="start">User and groups</text>
+      <rect class="v-panel" x="460" y="18" width="196" height="69" rx="9"/>
+      <text class="v-label" x="472" y="41" text-anchor="start">Authorize</text>
+      <text class="v-small" x="472" y="61" text-anchor="start">Verb, resource, scope</text>
+      <path class="edge" d="M214 53 H251" marker-end="url(#api-read-write-arrow)"/>
+      <text class="v-mono" x="231" y="42" text-anchor="middle">TLS</text>
+      <path class="edge" d="M422 53 H459" marker-end="url(#api-read-write-arrow)"/>
+      <path class="edge" d="M550 87 V127 H167 V167" marker-end="url(#api-read-write-arrow)"/>
+      <text class="v-tag" x="156" y="152" text-anchor="end">ALLOWED READ</text>
+      <path class="edge" d="M584 87 V167" marker-end="url(#api-read-write-arrow)"/>
+      <text class="v-tag" x="575" y="153" text-anchor="end">ALLOWED WRITE</text>
+      <rect class="v-core" x="24" y="168" width="290" height="73" rx="9"/>
+      <text class="v-label" x="36" y="191" text-anchor="start">Return permitted data</text>
+      <text class="v-small" x="36" y="211" text-anchor="start">Example: GET pods/web/log</text>
+      <rect class="v-focus" x="400" y="168" width="256" height="73" rx="9"/>
+      <text class="v-label" x="412" y="191" text-anchor="start">Admission</text>
+      <text class="v-small" x="412" y="211" text-anchor="start">Mutate and validate as applicable</text>
+      <path class="edge" d="M529 241 V269" marker-end="url(#api-read-write-arrow)"/>
+      <rect class="v-core" x="400" y="270" width="256" height="67" rx="9"/>
+      <text class="v-label" x="412" y="293" text-anchor="start">Persist object</text>
+      <text class="v-small" x="412" y="313" text-anchor="start">Controllers observe it later</text>
+      <rect class="v-soft" x="24" y="275" width="290" height="56" rx="9"/>
+      <text class="v-mono" x="38" y="297" text-anchor="start">401: credentials rejected</text>
+      <text class="v-mono" x="38" y="316" text-anchor="start">403: authorization can deny</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll the diagram if needed to follow every connection.</p>
+  <figcaption>An authenticated user can still be denied. A successful write tells you neither that a controller has observed it nor that the workload is running.</figcaption>
+</figure>
 <p>A kubeconfig has <code>clusters</code> (server address and CA trust), <code>users</code> (credential configuration) and <code>contexts</code> linking both with an optional namespace. A context name is only a local alias. A user may authenticate with a client certificate, a token issued by an identity provider, or a configured credential plugin. Kubernetes ordinarily has no built-in human User object; the identity comes from the authentication mechanism. A ServiceAccount is a namespaced API object for processes. Its username is <code>system:serviceaccount:NAMESPACE:NAME</code> and it participates in service-account groups. TLS protects and authenticates the transport; RBAC does not verify certificates, and authentication alone grants no useful application action.</p>
 <p>For <code>GET /api/v1/namespaces/ingest/pods/web/log</code>, the API server authenticates, then authorizes verb <code>get</code>, core group, resource <code>pods</code>, subresource <code>log</code>, name <code>web</code>, namespace <code>ingest</code>. A collection GET maps to <code>list</code>, not get; a watch is another verb. <code>pods/exec</code> is a separate, high-impact subresource and may involve different verbs for different transport methods; do not grant broad <code>pods/*</code> to make logs work. A rejected credential commonly yields 401; a recognized identity lacking authorization typically gets 403. Admission can also reject an authorized write, sometimes with a 403: read the reason and check the identity and operation rather than keying solely on a code. Reads such as ordinary list are not subject to mutating object admission.</p>
 <h3 id="grant">Grant one responsibility</h3>

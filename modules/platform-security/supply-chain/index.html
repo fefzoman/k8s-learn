@@ -10,7 +10,45 @@
   <h2 id="lesson">Lesson</h2>
 <p>A runtime sandbox contains some damage after a process starts; it does not decide whether the process came from the team's expected build. Before replacing <a href="../../cka-readiness/pipeline-recovery/index.html#pipeline">the ingestion API</a>, trace the artifact from source and build dependencies to registry identity, checked metadata and admission. The Pod and Service are unchanged; the requirement is that a release can be traced, evaluated and authorized independently of its tag.</p>
 <h3 id="artifact">What each gate proves</h3>
-<figure class="lesson-diagram"><ol class="diagram-flow"><li>Build source with pinned inputs → produce versioned image</li><li>Inventory artifact → scan and prioritize findings</li><li>Authorize a specific artifact → verify identity and trusted signer or provenance</li><li>Admit the reference under policy → runtime pulls expected content</li><li>Observe image identity and application behavior after rollout</li></ol><figcaption>Approval at one stage does not establish the verdict at the next stage.</figcaption></figure>
+<figure class="lesson-diagram vector-figure" data-object="custom" data-source="artifact-evidence" aria-labelledby="artifact-evidence-heading">
+  <strong class="diagram-title obj-label" id="artifact-evidence-heading">One image digest, different decisions about it</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="artifact-evidence-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 686 272" width="686" height="272" role="img" aria-labelledby="artifact-evidence-title artifact-evidence-desc" style="--obj-svg-min:570px;max-width:686px">
+      <title id="artifact-evidence-title">One image digest, different decisions about it</title>
+      <desc id="artifact-evidence-desc">Pinned build inputs produce a versioned artifact identified by its digest. Inventory and scanning address known component risk. Identity or provenance verification addresses trusted origin. Admission decides whether a reference may run. Runtime and application evidence checks what actually ran.</desc>
+      <rect class="v-core" x="12" y="12" width="662" height="80" rx="9"/>
+      <text class="v-tag" x="27" y="33" text-anchor="start">STABLE ARTIFACT IDENTITY</text>
+      <text class="v-label" x="27" y="57" text-anchor="start">Pinned source and build inputs → image@sha256:…</text>
+      <text class="v-small" x="27" y="79" text-anchor="start">Use the deployed digest rather than a mutable tag.</text>
+      <path class="v-boundary" d="M89 92 V127"/>
+      <path class="v-boundary" d="M258 92 V127"/>
+      <path class="v-boundary" d="M427 92 V127"/>
+      <path class="v-boundary" d="M596 92 V127"/>
+      <rect class="v-panel" x="12" y="128" width="155" height="118" rx="9"/>
+      <text class="v-label" x="24" y="151" text-anchor="start">Inventory + scan</text>
+      <text class="v-small" x="24" y="171" text-anchor="start">What is in it?</text>
+      <text class="v-small" x="24" y="190" text-anchor="start">Known findings</text>
+      <text class="v-small" x="24" y="209" text-anchor="start">and priorities</text>
+      <rect class="v-panel" x="181" y="128" width="155" height="118" rx="9"/>
+      <text class="v-label" x="193" y="151" text-anchor="start">Verify origin</text>
+      <text class="v-small" x="193" y="171" text-anchor="start">Who produced it?</text>
+      <text class="v-small" x="193" y="190" text-anchor="start">Trusted signer</text>
+      <text class="v-small" x="193" y="209" text-anchor="start">or provenance</text>
+      <rect class="v-focus" x="350" y="128" width="155" height="118" rx="9"/>
+      <text class="v-label" x="362" y="151" text-anchor="start">Admission</text>
+      <text class="v-small" x="362" y="171" text-anchor="start">May it run here?</text>
+      <text class="v-small" x="362" y="190" text-anchor="start">Policy verdict</text>
+      <text class="v-small" x="362" y="209" text-anchor="start">for this reference</text>
+      <rect class="v-panel" x="519" y="128" width="155" height="118" rx="9"/>
+      <text class="v-label" x="531" y="151" text-anchor="start">After rollout</text>
+      <text class="v-small" x="531" y="171" text-anchor="start">What ran?</text>
+      <text class="v-small" x="531" y="190" text-anchor="start">Pulled image ID</text>
+      <text class="v-small" x="531" y="209" text-anchor="start">and app behavior</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll the diagram if needed to follow every connection.</p>
+  <figcaption>Passing one check does not answer the other checks. A trusted signature is not a scan result or proof of a healthy rollout.</figcaption>
+</figure>
 <p>A multistage build separates build tools from the runtime artifact: compile or assemble in a build stage, copy only results to a smaller runtime stage. Minimal images reduce packages and patch surface, but still need intended CA certificates, libraries and support for observability. Compare equivalent successful health requests, sizes and package inventories for the same platform. Pin base digests and dependency lockfiles, control build credentials and keep secrets out of layers and logs. The final image digest from <a href="../../control-loop/linux-and-containers/index.html#image-launch">Lesson 01</a> identifies immutable content; a multi-architecture index and the selected platform manifest can have different digests. Record both when identifying what a node ran.</p>
 <p>An SBOM (software bill of materials) lists components and versions. A vulnerability scan compares inventory against known advisories; it does not prove code is safe or that every finding is exploitable in the workload. Record scanner version, database timestamp and image identity; prioritize actual exposure, package usage, available fixes and release risk. A CycloneDX inventory may not contain vulnerability results unless configured to include them. In a private local directory, use the installed Trivy version's archive input (<code>trivy image --input image.tar --format cyclonedx</code> for inventory where supported) and a separate vulnerability report. Look at package and fixed versions rather than comparing only counts. A manifest linter such as KubeLinter examines deployment configuration; findings like missing resource requests or unbounded privilege require a different fix than patching a dependency.</p>
 <p>A signature authenticates the artifact against a key or identity you already decided to trust. Provenance describes builder/source/material relationships and itself needs trustworthy attestations and policy. Verify a local archive with a disposable key and the matching Cosign blob guide without publishing private lab data. A signature over an exported archive does not certify a registry manifest, a rebuild with similar content, runnable images that download new code, or known-vulnerability status. For registry deployment, configure trusted signature verification for the actual immutable references and expected publisher identities; scope policy to relevant resources and evaluate registry/verification availability impacts.</p>

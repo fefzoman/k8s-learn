@@ -10,7 +10,45 @@
   <h2 id="lesson">Lesson</h2>
 <p>Clients outside the cluster should not need Pod IPs or a separate external port for every application. Keep the <a href="../service-discovery/index.html#virtual-address">web Service</a> and its backend contract. Add an edge that terminates trusted TLS and routes requests by host or path to that Service. The edge adds a responsibility and a new failure boundary; it does not make the backend available or authorize every application operation.</p>
 <h3 id="edge-path">The path to the page</h3>
-<figure class="lesson-diagram"><ol class="diagram-flow"><li>Client resolves hostname → reaches reachable address and TCP listener</li><li>TLS handshake: SNI selects certificate; client verifies trust and hostname</li><li>HTTP Host or authority and path are matched by the reverse proxy</li><li>Proxy connects to configured Service port or a resolved endpoint</li><li>Backend listener returns HTTP; proxy relays result to the client</li></ol><figcaption>External TLS, HTTP selection and upstream reachability are distinct. Port-forwarding in the lab replaces the externally reachable TCP path, not certificate verification.</figcaption></figure>
+<figure class="lesson-diagram vector-figure" data-object="topology" data-source="edge-two-connections" aria-labelledby="edge-two-connections-heading">
+  <strong class="diagram-title obj-label" id="edge-two-connections-heading">Client TLS ends at the proxy, not at the backend</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="edge-two-connections-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 686 285" width="686" height="285" role="img" aria-labelledby="edge-two-connections-title edge-two-connections-desc" style="--obj-svg-min:570px;max-width:686px">
+      <title id="edge-two-connections-title">Client TLS ends at the proxy, not at the backend</title>
+      <desc id="edge-two-connections-desc">DNS resolves ingest.test to the edge. The client reaches the edge over TCP, sends SNI, checks the certificate, and then sends GET /reports. The proxy uses the HTTP authority and path to choose a route, connects independently to a Service or endpoint, and relays the upstream response.</desc>
+      <defs><marker id="edge-two-connections-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+      <rect class="v-panel" x="10" y="86" width="150" height="113" rx="9"/>
+      <text class="v-label" x="22" y="109" text-anchor="start">Client</text>
+      <text class="v-small" x="22" y="129" text-anchor="start">DNS → edge IP</text>
+      <text class="v-small" x="22" y="148" text-anchor="start">Verify cert name</text>
+      <text class="v-small" x="22" y="167" text-anchor="start">GET /reports</text>
+      <rect class="v-core" x="253" y="58" width="180" height="166" rx="9"/>
+      <text class="v-label" x="265" y="81" text-anchor="start">Reverse proxy</text>
+      <text class="v-small" x="265" y="101" text-anchor="start">SNI → certificate</text>
+      <text class="v-small" x="265" y="120" text-anchor="start">Host + path → route</text>
+      <text class="v-tag" x="266" y="165" text-anchor="start">TLS TERMINATES HERE</text>
+      <rect class="v-panel" x="536" y="86" width="140" height="113" rx="9"/>
+      <text class="v-label" x="548" y="109" text-anchor="start">Backend</text>
+      <text class="v-small" x="548" y="129" text-anchor="start">Service port</text>
+      <text class="v-small" x="548" y="148" text-anchor="start">or endpoint</text>
+      <text class="v-small" x="548" y="167" text-anchor="start">HTTP listener</text>
+      <text class="v-tag" x="207" y="34" text-anchor="middle">CLIENT TLS</text>
+      <text class="v-tag" x="483" y="34" text-anchor="middle">UPSTREAM TCP</text>
+      <path class="edge" d="M160 119 H252" marker-end="url(#edge-two-connections-arrow)"/>
+      <text class="v-mono" x="206" y="108" text-anchor="middle">request</text>
+      <path class="edge" d="M433 119 H535" marker-end="url(#edge-two-connections-arrow)"/>
+      <text class="v-mono" x="484" y="108" text-anchor="middle">new TCP</text>
+      <path class="edge" d="M536 180 H434" marker-end="url(#edge-two-connections-arrow)"/>
+      <text class="v-mono" x="485" y="171" text-anchor="middle">response</text>
+      <path class="edge" d="M253 180 H161" marker-end="url(#edge-two-connections-arrow)"/>
+      <text class="v-mono" x="207" y="171" text-anchor="middle">relay</text>
+      <path class="v-boundary" d="M343 224 V250"/>
+      <text class="v-small" x="343" y="273" text-anchor="middle">Route matching happens after the TLS handshake</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll the diagram if needed to follow every connection.</p>
+  <figcaption>A valid edge certificate does not prove that the upstream works. Lab port-forwarding replaces the external TCP path, not certificate verification.</figcaption>
+</figure>
 <p>Layer 4 (transport) can forward connections by address and port without understanding the HTTP message. Layer 7 proxies parse HTTP request methods, paths and headers; the Host or HTTP/2 authority selects a virtual host. A reverse proxy terminates a client connection and makes an upstream connection. It is a new network peer for <a href="../network-policy/index.html#direction">NetworkPolicy</a>. Proxy-provided forwarding headers are reliable only when explicitly trusted from controlled infrastructure; never treat arbitrary client-provided headers as identity.</p>
 <p>TLS protects the bytes in transit. An X.509 certificate binds identity data, including DNS names in Subject Alternative Names (SANs), to a public key; the server proves possession of the matching private key. A certificate authority signs the certificate and the client validates a chain to a trusted root, time validity and hostname. SNI is the requested TLS server name sent before decoding HTTP. The proxy can terminate TLS and forward plaintext over an independently controlled network, encrypt again to the backend, or in supported passthrough modes leave termination to the backend. An encrypted client-to-edge connection says nothing about the proxy-to-Pod hop. Keep private keys out of command output and Git. A TLS Secret holds the leaf certificate/chain and key in the namespace expected by the controller; use a local lab CA and explicitly trust only that CA for the test.</p>
 <p>Follow <code>GET /reports</code> for <code>ingest.test</code>. DNS returns an edge address, not an application Pod. The client's OS routes packets toward that IP and TCP exchanges SYN, SYN-ACK and ACK with the listener before carrying application bytes. For plain HTTP the proxy can now read the request. For HTTPS the client first sends a TLS ClientHello containing SNI; the listener picks a certificate. The server sends the leaf and any required intermediate certificates and proves possession of the leaf key. The client starts with an independently trusted root, checks the signatures up the chain and verifies that <code>ingest.test</code> is a valid name in the leaf. It then sends HTTP over the secured connection. SNI selected a certificate before the HTTP Host field was available; Host and path still select the route after TLS. The proxy opens a separate TCP connection to a Service or endpoint per its implementation, receives the application status/body and sends them back over the first connection.</p>

@@ -11,7 +11,48 @@
 <p>The <a href="../../control-loop/pod-lifecycle/index.html#sandbox">generated web page</a> could disappear with its Pod because the template could recreate it. An ingestion database cannot regenerate a customer's committed batch merely by starting a new container. Keep the stateless web tier and its Service; add storage with an independent lifetime and, where required, a stable identity for each writer.</p>
 <h3 id="storage-chain">Separate a filesystem view from the data lifecycle</h3>
 <p>A filesystem organizes bytes into directories and files; a mount exposes a filesystem or part of a tree at a path in a mount namespace. A mount can hide files already in the container image at that path without deleting them. The container writable layer follows one container, and an <code>emptyDir</code> follows one Pod. For durable data, the Pod references a namespaced <strong>PersistentVolumeClaim</strong> (PVC), a request for capacity and access characteristics. A cluster-scoped <strong>PersistentVolume</strong> (PV) represents the actual provisioned volume and can have constraints such as node affinity. A <strong>StorageClass</strong> describes provisioner, parameters, binding timing and reclaim defaults. A static PV exists ahead of the request; dynamic provisioning creates a matching volume from a class. Omit the class to use defaulting when appropriate; explicit <code>storageClassName: ""</code> opts out of dynamic default-class selection.</p>
-<figure class="lesson-diagram"><ol class="diagram-flow"><li>PVC created → match static PV or choose a StorageClass provisioner</li><li>Immediate class: provision and bind early; WaitForFirstConsumer: align provisioning with Pod placement</li><li>Attach to selected node if driver requires it → stage/publish volume through node plugin</li><li>Kubelet exposes mount at specified path → process reads/writes filesystem</li></ol><figcaption>A Bound claim confirms the control-plane binding, not a successful mount or usable database.</figcaption></figure>
+<figure class="lesson-diagram vector-figure" data-object="topology" data-source="claim-to-mount" aria-labelledby="claim-to-mount-heading">
+  <strong class="diagram-title obj-label" id="claim-to-mount-heading">A claim can be Bound before the process can use the disk</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="claim-to-mount-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 474" width="680" height="474" role="img" aria-labelledby="claim-to-mount-title claim-to-mount-desc" style="--obj-svg-min:570px;max-width:680px">
+      <title id="claim-to-mount-title">A claim can be Bound before the process can use the disk</title>
+      <desc id="claim-to-mount-desc">A PVC can match an existing PV or use a provisioner. Immediate provisioning does not wait for Pod placement; WaitForFirstConsumer aligns provisioning with placement. After binding, the volume may need attachment and then the node plugin and kubelet expose it to the process.</desc>
+      <defs><marker id="claim-to-mount-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker><marker id="claim-to-mount-change" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="v-accent" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+      <rect class="v-panel" x="222" y="10" width="236" height="62" rx="9"/>
+      <text class="v-label" x="234" y="33" text-anchor="start">PVC</text>
+      <text class="v-small" x="234" y="53" text-anchor="start">Match a PV or provision one</text>
+      <text class="v-tag" x="18" y="111" text-anchor="start">BINDING MODE</text>
+      <path class="edge" d="M253 72 V91 H169 V126" marker-end="url(#claim-to-mount-arrow)"/>
+      <path class="edge" d="M426 72 V91 H510 V126" marker-end="url(#claim-to-mount-arrow)"/>
+      <rect class="v-panel" x="18" y="127" width="302" height="74" rx="9"/>
+      <text class="v-label" x="30" y="150" text-anchor="start">Immediate</text>
+      <text class="v-small" x="30" y="170" text-anchor="start">Bind without waiting for Pod placement</text>
+      <rect class="v-panel" x="360" y="127" width="302" height="74" rx="9"/>
+      <text class="v-label" x="372" y="150" text-anchor="start">WaitForFirstConsumer</text>
+      <text class="v-small" x="372" y="170" text-anchor="start">Consider eligible placement first</text>
+      <path class="edge" d="M169 201 V224 H261 V247" marker-end="url(#claim-to-mount-arrow)"/>
+      <path class="edge" d="M510 201 V224 H420 V247" marker-end="url(#claim-to-mount-arrow)"/>
+      <rect class="v-core" x="222" y="248" width="236" height="59" rx="9"/>
+      <text class="v-label" x="234" y="271" text-anchor="start">PVC ↔ PV</text>
+      <text class="v-small" x="234" y="291" text-anchor="start">Bound</text>
+      <path class="v-boundary" d="M18 333 H662"/>
+      <path class="v-route" d="M340 307 V370" marker-end="url(#claim-to-mount-change)"/>
+      <text class="v-tag" x="18" y="360" text-anchor="start">NODE • EXPOSE VOLUME</text>
+      <text class="v-mono" x="350" y="360" text-anchor="start">attach if required</text>
+      <rect class="v-panel" x="39" y="389" width="268" height="70" rx="9"/>
+      <text class="v-label" x="51" y="412" text-anchor="start">Kubelet + CSI node plugin</text>
+      <text class="v-small" x="51" y="432" text-anchor="start">Stage and publish volume</text>
+      <rect class="v-core" x="425" y="389" width="219" height="70" rx="9"/>
+      <text class="v-label" x="437" y="412" text-anchor="start">Application process</text>
+      <text class="v-small" x="437" y="432" text-anchor="start">Mount at /data</text>
+      <path class="edge" d="M340 369 H173 V388" marker-end="url(#claim-to-mount-arrow)"/>
+      <path class="edge" d="M307 428 H424" marker-end="url(#claim-to-mount-arrow)"/>
+      <text class="v-mono" x="366" y="419" text-anchor="middle">mount</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll the diagram if needed to follow every connection.</p>
+  <figcaption>A bound claim is control-plane evidence. For an unusable volume, check placement, attachment, publishing and the mount separately.</figcaption>
+</figure>
 <p>CSI standardizes the interfaces from Kubernetes to storage drivers. The external provisioner watches claims; its controller plugin can allocate backing storage. When required, an external attacher and controller publish it to the node. The node plugin and kubelet stage and publish it into the Pod. Retries occur at each boundary and can outlast rollout timeouts. A topology-constrained immediate volume may land in a zone with no eligible nodes. With <code>WaitForFirstConsumer</code>, the scheduler participates before binding so the volume is provisioned where the Pod can run; creating the PVC alone and waiting can deadlock a lab procedure. Use scheduling constraints rather than setting <code>nodeName</code> directly for this workflow.</p>
 <p>Access modes describe supported usage at mount/binding time: ReadWriteOnce (RWO) is read/write from one node, not exactly one Pod; ReadOnlyMany is read-only from many nodes; ReadWriteMany supports multi-node writers if the driver can provide it. ReadWriteOncePod targets one Pod with supported CSI drivers. These modes are not a database concurrency protocol. <code>resources.requests.storage</code> is a byte quantity such as <code>256Mi</code>; write availability and latency depend on the backend, not only capacity. Expanding a bound claim requires the class and driver to allow expansion and may require filesystem growth; shrinking is not an ordinary claim operation. Never edit a PV capacity field as a substitute for resizing storage.</p>
 <p>Trace a single append. An application opens <code>/data/ledger</code>; the kernel walks its mount table and directory tree, checks access, and gives the process a <strong>file descriptor</strong> (a small handle for the open file). Writes go through that handle into the selected filesystem; successful writes may still be buffered. Use the database's supported commit and recovery guarantees, not a successful <code>write</code> alone, to reason about crash durability. The same path with no volume mount instead resolves inside the container's writable layer. Mounting a claim there changes pathname lookup, not the application's code or existing ownership of the volume.</p>

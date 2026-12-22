@@ -87,7 +87,41 @@ kubectl --context=core -n demo04 run client --image=busybox:1.36 --restart=Never
 kubectl --context=core -n demo04 wait --for=condition=Ready pod/client --timeout=120s
 kubectl --context=core -n demo04 exec client -- wget -T 3 -qO- http://web/</code></pre>
 <p>Change the probe path in a working copy from <code>/</code> to <code>/missing</code> and reapply it to the same namespace. Do not change the Service, replicas, image or requests. Before applying, predict the stable states below. Assume all old replicas stay healthy, one extra fits, no autoscaler, no concurrent writes, and observations after each relevant controller has caught up. The row “created” assumes the new Pod exists but has not passed readiness. Actual watch frames can show intermediate counts.</p>
-<figure class="lesson-diagram"><ul class="diagram-flow"><li>Deployment <code>web</code> → old ReplicaSet (3) and new ReplicaSet (1)</li><li>Old Pods: kubelet probes pass; new Pod: process listens but probe receives 404</li><li>Service selector matches both groups; EndpointSlices mark only the old group ready</li><li>Client reaches old Pods; availability budget blocks reducing the healthy group</li></ul><figcaption>Ownership drives count; labels and readiness drive ordinary Service backend selection.</figcaption></figure>
+<figure class="lesson-diagram vector-figure" data-object="topology" data-source="web-broken-probe" aria-labelledby="web-broken-probe-heading">
+  <strong class="diagram-title obj-label" id="web-broken-probe-heading">The new Pod runs, but traffic stays on the old revision</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="web-broken-probe-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 672 375" width="672" height="375" role="img" aria-labelledby="web-broken-probe-title web-broken-probe-desc" style="--obj-svg-min:570px;max-width:672px">
+      <title id="web-broken-probe-title">The new Pod runs, but traffic stays on the old revision</title>
+      <desc id="web-broken-probe-desc">Deployment web owns both ReplicaSets. Their Pods both match Service web. Old Pods pass readiness and receive regular new connections. The new Running Pod returns 404 on its readiness probe and appears in the EndpointSlice as not ready, so it does not receive those connections.</desc>
+      <defs><marker id="web-broken-probe-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+      <rect class="v-core" x="220" y="10" width="232" height="62" rx="9"/>
+      <text class="v-label" x="232" y="33" text-anchor="start">Deployment / web</text>
+      <text class="v-small" x="232" y="53" text-anchor="start">Replica ownership</text>
+      <path class="edge" d="M273 72 V93 H160 V113" marker-end="url(#web-broken-probe-arrow)"/>
+      <path class="edge" d="M399 72 V93 H512 V113" marker-end="url(#web-broken-probe-arrow)"/>
+      <rect class="v-core" x="14" y="114" width="292" height="128" rx="9"/>
+      <rect class="v-focus" x="366" y="114" width="292" height="128" rx="9"/>
+      <text class="v-tag" x="28" y="140" text-anchor="start">OLD REPLICASET</text>
+      <text class="v-tag" x="380" y="140" text-anchor="start">NEW REPLICASET</text>
+      <text class="v-label" x="28" y="168" text-anchor="start">3 Pods · 3 Ready</text>
+      <text class="v-label" x="380" y="168" text-anchor="start">1 Pod · Running, not Ready</text>
+      <text class="v-small" x="28" y="192" text-anchor="start">Probe passes</text>
+      <text class="v-small" x="28" y="211" text-anchor="start">EndpointSlice: ready=true</text>
+      <text class="v-small" x="380" y="192" text-anchor="start">Probe GET /missing → 404</text>
+      <text class="v-small" x="380" y="211" text-anchor="start">EndpointSlice: ready=false</text>
+      <rect class="v-panel" x="222" y="301" width="228" height="64" rx="9"/>
+      <text class="v-label" x="234" y="324" text-anchor="start">Service / web</text>
+      <text class="v-small" x="234" y="344" text-anchor="start">Selector matches both</text>
+      <path class="edge" d="M222 331 H160 V243" marker-end="url(#web-broken-probe-arrow)"/>
+      <text class="v-mono" x="152" y="286" text-anchor="end">new connections</text>
+      <path class="v-boundary" d="M450 331 H512 V254"/>
+      <path class="v-wire" d="M504 254 H520"/>
+      <text class="v-mono" x="523" y="285" text-anchor="start">not selected</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll the diagram if needed to follow every connection.</p>
+  <figcaption>The old replicas also keep the availability budget satisfied. Scaling them down would leave only two available Pods.</figcaption>
+</figure>
 <div class="table-scroll"><table><caption>Expected population timeline for the broken probe</caption><thead><tr><th scope="col">Stage</th><th scope="col">Old Pods</th><th scope="col">New Pods</th><th scope="col">Ready Pods</th><th scope="col">Total Pods</th></tr></thead><tbody>
 <tr><th scope="row">Initial stable</th><td>3</td><td>0</td><td>3</td><td>3</td></tr><tr><th scope="row">New templated replica created</th><td>3</td><td>1</td><td>3</td><td>4</td></tr><tr><th scope="row">New readiness fails</th><td>3</td><td>1</td><td>3</td><td>4</td></tr><tr><th scope="row">No further progress</th><td>3</td><td>1</td><td>3</td><td>4</td></tr>
 </tbody></table></div>

@@ -366,23 +366,41 @@ minikube profile list</code></pre>
 <section class="chapter" aria-labelledby="pipeline">
   <h2 id="pipeline">Build one pipeline, then harden it</h2>
   <p>Use the <a href="capstone/README.md">capstone workspace</a> to deliver and recover the pipeline in the CKA readiness module, then harden it in the platform security module. Follow a batch ID through these four components when checking for lost or duplicated work.</p>
-  <figure data-object="topology" data-source="capstone-data-path">
-    <div class="obj-scroll" role="region" aria-label="Scrollable capstone data-path diagram" tabindex="0">
-      <svg xmlns="http://www.w3.org/2000/svg" class="obj-svg" viewBox="0 0 660 147" role="img" aria-labelledby="pipeline-title pipeline-desc" style="--obj-svg-min:620px">
-        <title id="pipeline-title">Capstone batch data path</title>
-        <desc id="pipeline-desc">The CronJob posts batches to the ingestion API. The API stores inputs in PostgreSQL. Pending rows go to the worker, which commits the output and completion state back to PostgreSQL in one transaction.</desc>
-        <defs><marker id="pipeline-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
-        <rect class="node" x="10" y="44" width="100" height="48" rx="8"/><text x="60" y="73" text-anchor="middle">CronJob</text>
-        <rect class="node" x="200" y="44" width="100" height="48" rx="8"/><text x="250" y="73" text-anchor="middle">HTTP API</text>
-        <rect class="node" x="390" y="44" width="100" height="48" rx="8"/><text x="440" y="73" text-anchor="middle">PostgreSQL</text>
-        <rect class="node" x="550" y="44" width="100" height="48" rx="8"/><text x="600" y="73" text-anchor="middle">Worker</text>
-        <path class="edge" d="M110 68 H200" marker-end="url(#pipeline-arrow)"/><text class="edge-label" x="155" y="56" text-anchor="middle">POST batch</text>
-        <path class="edge" d="M300 68 H390" marker-end="url(#pipeline-arrow)"/><text class="edge-label" x="345" y="56" text-anchor="middle">Store input</text>
-        <path class="edge" d="M490 68 H550" marker-end="url(#pipeline-arrow)"/><text class="edge-label" x="520" y="32" text-anchor="middle">Pending rows</text>
-        <path class="edge" d="M600 92 V115 H440 V92" marker-end="url(#pipeline-arrow)"/><text class="edge-label" x="520" y="137" text-anchor="middle">Commit output + completion</text>
+  <figure class="lesson-diagram vector-figure" data-object="topology" data-source="capstone-data-path" aria-labelledby="capstone-data-path-heading">
+    <strong class="diagram-title obj-label" id="capstone-data-path-heading">Follow a batch from producer to durable result</strong>
+    <div class="obj-scroll" role="region" aria-labelledby="capstone-data-path-heading" tabindex="0">
+      <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 666 304" width="666" height="304" role="img" aria-labelledby="capstone-data-path-title capstone-data-path-desc" style="--obj-svg-min:570px;max-width:666px">
+        <title id="capstone-data-path-title">Follow a batch from producer to durable result</title>
+        <desc id="capstone-data-path-desc">The CronJob posts one batch ID to the API. The API commits the input to PostgreSQL. The worker claims pending inputs and writes each output together with completion in the same transaction.</desc>
+        <defs><marker id="capstone-data-path-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker><marker id="capstone-data-path-change" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="v-accent" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+        <rect class="v-panel" x="12" y="26" width="174" height="61" rx="9"/>
+        <text class="v-label" x="24" y="49" text-anchor="start">CronJob</text>
+        <text class="v-small" x="24" y="69" text-anchor="start">One stable batch ID</text>
+        <rect class="v-panel" x="12" y="142" width="174" height="62" rx="9"/>
+        <text class="v-label" x="24" y="165" text-anchor="start">Ingestion API</text>
+        <text class="v-small" x="24" y="185" text-anchor="start">Records the input</text>
+        <path class="edge" d="M99 87 V141" marker-end="url(#capstone-data-path-arrow)"/>
+        <text class="v-mono" x="110" y="118" text-anchor="start">POST batch</text>
+        <rect class="v-panel" x="256" y="23" width="398" height="260" rx="9"/>
+        <text class="v-tag" x="274" y="45" text-anchor="start">POSTGRESQL</text>
+        <rect class="v-core" x="274" y="64" width="360" height="62" rx="9"/>
+        <text class="v-label" x="286" y="87" text-anchor="start">Inputs</text>
+        <text class="v-small" x="286" y="107" text-anchor="start">Accepted ID · pending until processed</text>
+        <rect class="v-core" x="274" y="202" width="360" height="64" rx="9"/>
+        <text class="v-label" x="286" y="225" text-anchor="start">Result + completion</text>
+        <text class="v-small" x="286" y="245" text-anchor="start">Committed together by worker</text>
+        <rect class="v-panel" x="12" y="226" width="174" height="63" rx="9"/>
+        <text class="v-label" x="24" y="249" text-anchor="start">Worker</text>
+        <text class="v-small" x="24" y="269" text-anchor="start">Processes pending IDs</text>
+        <path class="edge" d="M186 164 H217 V95 H273" marker-end="url(#capstone-data-path-arrow)"/>
+        <text class="v-mono" x="224" y="84" text-anchor="start">store</text>
+        <path class="edge" d="M274 114 H243 V248 H187" marker-end="url(#capstone-data-path-arrow)"/>
+        <text class="v-mono" x="234" y="224" text-anchor="end">claim</text>
+        <path class="v-route" d="M186 269 H250 V251 H273" marker-end="url(#capstone-data-path-change)"/>
       </svg>
     </div>
-    <figcaption>The API records the input. The worker writes the output and marks the batch complete in the same transaction, so a restart cannot leave those two records out of sync.</figcaption>
+    <p class="vector-hint">Scroll the diagram if needed to follow every connection.</p>
+    <figcaption>When checking for lost or duplicated work, follow the same ID across accepted inputs and completed outputs, not just HTTP responses.</figcaption>
   </figure>
   <p>Keep the <a href="capstone/api/README.md">API</a>, <a href="capstone/worker/README.md">worker</a> and <a href="capstone/manifests/README.md">manifests</a> in the capstone directory. Save the recovery and hardening evidence in the corresponding topic folders. The <a href="capstone/README.md#batch-contract">capstone brief</a> defines the contract and acceptance tests, including how to verify that hardening did not break processing.</p>
 </section>

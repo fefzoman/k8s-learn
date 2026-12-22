@@ -20,7 +20,63 @@
 <tr><th scope="row"><code>resourceVersion</code></th><td>An opaque API revision token; use it for list/watch continuity and conditional updates, not as a clock or a portable counter. A stale replace can get a conflict instead of overwriting a concurrent update.</td></tr>
 </tbody></table></div>
 <h3 id="controller-chain">How two servers converge</h3>
-<figure class="lesson-diagram"><ol class="diagram-flow"><li>Client → API server: submit desired Deployment</li><li>API server → etcd: admit and persist object</li><li>Deployment controller → API server: create or scale ReplicaSet</li><li>ReplicaSet controller → API server: create Pods</li><li>Scheduler → API server: bind unscheduled Pods to nodes</li><li>Kubelet → runtime → Linux: prepare Pod sandbox and start processes</li></ol><figcaption>Arrows show who initiates each change, not a synchronous call stack. Status travels back through the API; Service traffic does not follow these arrows.</figcaption></figure>
+<figure class="lesson-diagram vector-figure" data-object="topology" data-source="web-reconcile" aria-labelledby="web-reconcile-heading">
+  <strong class="diagram-title obj-label" id="web-reconcile-heading">The API is the meeting point, not a call stack</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="web-reconcile-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 451" width="680" height="451" role="img" aria-labelledby="web-reconcile-title web-reconcile-desc" style="--obj-svg-min:570px;max-width:680px">
+      <title id="web-reconcile-title">The API is the meeting point, not a call stack</title>
+      <desc id="web-reconcile-desc">kubectl submits Deployment web to the API, which admits and persists it in etcd. Controllers, scheduler, and kubelet observe the API independently. The Deployment controller writes ReplicaSets, ReplicaSet controller writes Pods, scheduler binds Pods, and kubelet reports status while asking the runtime to start Linux processes.</desc>
+      <defs><marker id="web-reconcile-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker><marker id="web-reconcile-change" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="v-accent" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+      <text class="v-tag" x="12" y="20" text-anchor="start">SUBMIT AND STORE</text>
+      <rect class="v-panel" x="12" y="36" width="180" height="62" rx="9"/>
+      <text class="v-label" x="24" y="59" text-anchor="start">kubectl</text>
+      <text class="v-small" x="24" y="79" text-anchor="start">Deployment web</text>
+      <rect class="v-panel" x="538" y="36" width="130" height="62" rx="9"/>
+      <text class="v-label" x="550" y="59" text-anchor="start">etcd</text>
+      <text class="v-small" x="550" y="79" text-anchor="start">Stored objects</text>
+      <rect class="v-core" x="12" y="138" width="656" height="78" rx="9"/>
+      <text class="v-label" x="340" y="168" text-anchor="middle">API server</text>
+      <text class="v-small" x="340" y="192" text-anchor="middle">Admit writes · serve watches and status</text>
+      <path class="v-route" d="M102 98 V137" marker-end="url(#web-reconcile-change)"/>
+      <text class="v-mono" x="110" y="122" text-anchor="start">apply spec</text>
+      <path class="edge" d="M603 138 V99" marker-end="url(#web-reconcile-arrow)"/>
+      <text class="v-mono" x="595" y="122" text-anchor="end">persist</text>
+      <text class="v-tag" x="12" y="442" text-anchor="start">INDEPENDENT RECONCILERS</text>
+      <rect class="v-panel" x="12" y="340" width="152" height="68" rx="9"/>
+      <text class="v-label" x="24" y="363" text-anchor="start">Deployment ctrl.</text>
+      <text class="v-small" x="24" y="383" text-anchor="start">Revision → RS</text>
+      <rect class="v-panel" x="176" y="340" width="152" height="68" rx="9"/>
+      <text class="v-label" x="188" y="363" text-anchor="start">ReplicaSet ctrl.</text>
+      <text class="v-small" x="188" y="383" text-anchor="start">Count → Pods</text>
+      <rect class="v-panel" x="340" y="340" width="152" height="68" rx="9"/>
+      <text class="v-label" x="352" y="363" text-anchor="start">Scheduler</text>
+      <text class="v-small" x="352" y="383" text-anchor="start">Pod → node</text>
+      <rect class="v-panel" x="504" y="340" width="152" height="68" rx="9"/>
+      <text class="v-label" x="516" y="363" text-anchor="start">Kubelet</text>
+      <text class="v-small" x="516" y="383" text-anchor="start">Pod → CRI</text>
+      <path class="edge" d="M38 216 V339" marker-end="url(#web-reconcile-arrow)"/>
+      <path class="v-route" d="M140 340 V217" marker-end="url(#web-reconcile-change)"/>
+      <text class="v-mono" x="88" y="250" text-anchor="middle">watch</text>
+      <text class="v-mono" x="88" y="282" text-anchor="middle">write RS</text>
+      <path class="edge" d="M202 216 V339" marker-end="url(#web-reconcile-arrow)"/>
+      <path class="v-route" d="M304 340 V217" marker-end="url(#web-reconcile-change)"/>
+      <text class="v-mono" x="252" y="250" text-anchor="middle">watch</text>
+      <text class="v-mono" x="252" y="282" text-anchor="middle">write Pods</text>
+      <path class="edge" d="M366 216 V339" marker-end="url(#web-reconcile-arrow)"/>
+      <path class="v-route" d="M468 340 V217" marker-end="url(#web-reconcile-change)"/>
+      <text class="v-mono" x="416" y="250" text-anchor="middle">watch</text>
+      <text class="v-mono" x="416" y="282" text-anchor="middle">bind Pod</text>
+      <path class="edge" d="M530 216 V339" marker-end="url(#web-reconcile-arrow)"/>
+      <path class="v-route" d="M632 340 V217" marker-end="url(#web-reconcile-change)"/>
+      <text class="v-mono" x="580" y="250" text-anchor="middle">watch</text>
+      <text class="v-mono" x="580" y="282" text-anchor="middle">Pod status</text>
+      <path class="edge" d="M580 408 V427" marker-end="url(#web-reconcile-arrow)"/>
+      <text class="v-mono" x="580" y="446" text-anchor="middle">runtime → Linux</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll the diagram if needed to follow every connection.</p>
+  <figcaption>The API serves watches and receives writes; each actor works independently. An accepted spec does not prove the workload is running or serving.</figcaption>
+</figure>
 <p>The API server authenticates the caller, checks authorization, then processes admission for writes. It decodes/defaults the request and validates the resource before a successful persistence. An HTTP success means the object was accepted, not that nodes ran it. Admission can reject even a permitted request, for example if a namespace is over quota. <a href="../../workload-operations/identity-and-access/index.html#lesson">Lesson 08</a> dissects the decisions. Dry-run on the server exercises that API path without committing the result; it does not make controllers run. Client dry-run constructs an object without submitting a write.</p>
 <p>The controller manager hosts reconciliation loops for built-in resources. A <strong>controller</strong> compares desired and observed state, computes a small next action, submits it through the API and checks again. The Deployment controller maintains ReplicaSets for revisions. The ReplicaSet controller counts non-terminating matching Pods it controls and creates or removes copies. The scheduler reacts to Pods without a node assignment; it evaluates feasible nodes and records a binding, but never calls a container runtime. The kubelet on the assigned node watches its assigned Pods, prepares volumes and asks the runtime through CRI to create a sandbox (the Pod execution environment) and containers. In the typical lab the runtime calls the CNI plugin to configure network connectivity. If pulling a layer fails, the kubelet retries even though Deployment and Pod objects already exist.</p>
 <p>Controllers usually use a list to populate a local cache, a watch to receive changes, and an informer to update that cache and notify handlers. A handler enqueues a key such as <code>demo02/web</code>. A worker reads current state and reconciles the key. Several events can collapse to one unit of work; they are not a reliable one-event-per-action history. If a watch disconnects it resumes from a usable version or relists after the history expires. Transient errors are commonly retried with rate limits. A reconcile step must tolerate repeating a previous attempt, stale cache reads, and objects that no longer exist. This explains why observing the new ReplicaSet, Pending Pods and old status at once is normal, and why a controller can recover after restarting without replaying every missed notification.</p>

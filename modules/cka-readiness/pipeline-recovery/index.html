@@ -11,23 +11,46 @@
 <p>The reference web workload already has controlled rollout, stable Service routing and a place to mount durable data. Replace its static page with an ingestion API and add a finite scheduled producer, independent worker and PostgreSQL. The network and Deployment contracts remain; the important new obligation is preserving transaction semantics across retries and node failures. You will defend a claim about the durable outcome of accepted batches, not just control-plane objects being green.</p>
 <h3 id="pipeline">Define the contract at each boundary</h3>
 <p>Follow one stable batch ID from the producer to the two database commits. The API can acknowledge ingestion before any worker has processed that batch.</p>
-<figure data-object="topology" data-source="batch-commit-path">
-  <div class="obj-scroll" role="region" aria-label="Batch commit diagram" tabindex="0">
-    <svg xmlns="http://www.w3.org/2000/svg" class="obj-svg" viewBox="0 0 360 266" role="img" aria-labelledby="batch-title batch-desc" style="--obj-svg-min:300px; max-width:480px; margin-inline:auto">
-      <title id="batch-title">Two database commits for one batch ID</title>
-      <desc id="batch-desc">The scheduled producer POSTs a stable batch ID through the Service to an API replica. The API validates the payload and commits the input in PostgreSQL. The worker claims pending input from PostgreSQL, computes the result and commits the output and completion in one transaction back to PostgreSQL.</desc>
-      <defs><marker id="batch-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
-      <rect class="node" x="92" y="5" width="176" height="34" rx="8"/><text x="180" y="27" text-anchor="middle">Scheduled producer</text>
-      <rect class="node" x="106" y="70" width="148" height="34" rx="8"/><text x="180" y="92" text-anchor="middle">API replica</text>
-      <rect class="node" x="106" y="138" width="148" height="38" rx="8"/><text x="180" y="162" text-anchor="middle">PostgreSQL</text>
-      <rect class="node" x="106" y="222" width="148" height="38" rx="8"/><text x="180" y="246" text-anchor="middle">Worker</text>
-      <path class="edge" d="M180 39 V70" marker-end="url(#batch-arrow)"/><text class="edge-label" x="188" y="58">POST via API Service</text>
-      <path class="edge" d="M180 104 V138" marker-end="url(#batch-arrow)"/><text class="edge-label" x="188" y="124">Commit validated input</text>
-      <path class="edge" d="M128 176 V222" marker-end="url(#batch-arrow)"/><text class="edge-label" x="120" y="202" text-anchor="end">Claim pending input</text>
-      <path class="edge" d="M232 222 V176" marker-end="url(#batch-arrow)"/><text class="edge-label" x="240" y="195">Commit output</text><text class="edge-label" x="240" y="210">+ completion</text>
+<figure class="lesson-diagram vector-figure" data-object="topology" data-source="batch-commit-path" aria-labelledby="batch-commit-path-heading">
+  <strong class="diagram-title obj-label" id="batch-commit-path-heading">One batch ID crosses two commit boundaries</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="batch-commit-path-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 690 337" width="690" height="337" role="img" aria-labelledby="batch-commit-path-title batch-commit-path-desc" style="--obj-svg-min:570px;max-width:690px">
+      <title id="batch-commit-path-title">One batch ID crosses two commit boundaries</title>
+      <desc id="batch-commit-path-desc">The producer posts the same batch ID via the Service to the API. The API commits a unique input in PostgreSQL and can acknowledge it. The worker claims a pending row, then commits the output and the completion bit atomically. The producer can retry delivery and the worker can retry processing.</desc>
+      <defs><marker id="batch-commit-path-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker><marker id="batch-commit-path-change" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="v-accent" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+      <rect class="v-panel" x="18" y="18" width="188" height="64" rx="9"/>
+      <text class="v-label" x="30" y="41" text-anchor="start">Scheduled producer</text>
+      <text class="v-small" x="30" y="61" text-anchor="start">POST a stable batch ID</text>
+      <rect class="v-panel" x="18" y="133" width="188" height="65" rx="9"/>
+      <text class="v-label" x="30" y="156" text-anchor="start">API replica</text>
+      <text class="v-small" x="30" y="176" text-anchor="start">Validate and commit</text>
+      <rect class="v-panel" x="520" y="133" width="152" height="65" rx="9"/>
+      <text class="v-label" x="532" y="156" text-anchor="start">Worker</text>
+      <text class="v-small" x="532" y="176" text-anchor="start">Claim / process</text>
+      <path class="edge" d="M110 82 V132" marker-end="url(#batch-commit-path-arrow)"/>
+      <text class="v-mono" x="119" y="111" text-anchor="start">via Service</text>
+      <rect class="v-panel" x="250" y="32" width="232" height="289" rx="9"/>
+      <text class="v-tag" x="267" y="56" text-anchor="start">POSTGRESQL</text>
+      <rect class="v-core" x="266" y="85" width="200" height="75" rx="9"/>
+      <text class="v-label" x="278" y="108" text-anchor="start">1 · Input persisted</text>
+      <text class="v-small" x="278" y="128" text-anchor="start">Unique batch ID</text>
+      <text class="v-small" x="278" y="147" text-anchor="start">Accepted, still pending</text>
+      <rect class="v-focus" x="266" y="209" width="200" height="94" rx="9"/>
+      <text class="v-label" x="278" y="232" text-anchor="start">2 · Result committed</text>
+      <text class="v-small" x="278" y="252" text-anchor="start">Output row</text>
+      <text class="v-small" x="278" y="271" text-anchor="start">Input marked complete</text>
+      <text class="v-small" x="278" y="290" text-anchor="start">One transaction</text>
+      <path class="edge" d="M206 153 H226 V119 H265" marker-end="url(#batch-commit-path-arrow)"/>
+      <path class="edge" d="M466 123 H500 V151 H519" marker-end="url(#batch-commit-path-arrow)"/>
+      <text class="v-mono" x="504" y="105" text-anchor="start">pending row</text>
+      <path class="v-route" d="M596 198 V251 H467" marker-end="url(#batch-commit-path-change)"/>
+      <text class="v-mono" x="540" y="241" text-anchor="middle">commit</text>
+      <text class="v-tag" x="18" y="226" text-anchor="start">HTTP acceptance</text>
+      <text class="v-small" x="18" y="247" text-anchor="start">does not mean processed.</text>
     </svg>
   </div>
-  <figcaption>The producer can retry delivery; the worker can retry processing. Compare expected IDs with committed inputs and completed outputs, and measure backlog age and user errors separately.</figcaption>
+  <p class="vector-hint">Scroll the diagram if needed to follow every connection.</p>
+  <figcaption>A lost HTTP response can hide a committed input. A worker restart before its commit leaves the batch available for processing. Compare batch IDs, completed outputs and backlog age independently.</figcaption>
 </figure>
 <p>The <code>POST /batches</code> contract accepts a nonempty batch ID and source, a UTC timestamp and an integer amount in agreed minor units. Return 400 for invalid input, 201 for a new committed input, 200 with existing state for an identical retry, and 409 for a conflicting payload under the same ID. Record your normalization rule and expected output totals. The producer is a <a href="../../workload-operations/batch-and-node-workloads/index.html#schedule">CronJob</a> whose Job posts deterministic inputs. Retrying the same business batch must reuse the same ID, including after producer restarts. The Service sends requests to either API replica; in-memory deduplication on one replica is therefore insufficient. Validate types, sizes and amounts before accepting records; implement replay as a durable unique constraint on batch ID and an equality check of the canonical payload. Same ID and same payload should observe the existing accepted result, while a conflicting payload must not silently overwrite data. Use a single write transaction so concurrent attempts cannot both decide an ID is new. A database unique constraint arbitrates the decision even if both requests arrive simultaneously.</p>
 <p>Walk a failure: request A arrives, the API inserts input and commits, then its Pod dies before sending the response. The producer times out and cannot infer whether commit happened. A retry goes to B; the unique constraint prevents a new input. B returns the contract's replay response after checking equal content. If the first transaction had rolled back, B can insert it. A duplicate delivery is normal; exactly one committed row per ID within a tested database boundary is a defensible effect, not exactly-once scheduling, network delivery or arbitrary external effects.</p>

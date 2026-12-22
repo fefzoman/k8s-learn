@@ -29,7 +29,41 @@ python3 -m http.server 18080 --bind 127.0.0.1 --directory "$site"</code></pre>
 <p><code>curl -i http://127.0.0.1:18080/</code> asks the server for the root resource and displays response headers and body. Illustrative evidence is <code>HTTP/1.0 200 OK</code> and <code>hello from web</code>. Ask for <code>/missing</code> to observe an HTTP 404 without the server process exiting. Stop the first process with Ctrl+C and retry the original request; this time the client cannot connect rather than receiving an HTTP error. Delete the temporary directory when done. These cases distinguish application response, TCP reachability and process state before any Kubernetes object is involved.</p>
 <h3 id="image-launch">From image to running nginx</h3>
 <p>A registry stores image manifests and blobs. A tag like <code>nginx:alpine</code> is a human-facing pointer that can move; a digest identifies content. A multi-platform index can point to separate manifests for arm64 and amd64. Resolving the same tag does not prove two machines ran the same bytes. Check the architecture and actual image identity when debugging. An image has ordered read-only filesystem layers and execution metadata such as command, environment and working directory. A snapshotter commonly stacks layers and adds a per-container writable view. Copy-on-write copies changed data into the writable view instead of modifying the shared layers. Replacing the container can discard writes; make required state explicit in mounts, introduced in <a href="../pod-lifecycle/index.html#lesson">Lesson 03</a>.</p>
-<figure class="lesson-diagram"><ol class="diagram-flow"><li>Registry image reference → platform manifest, layers and configuration</li><li>Runtime prepares a root filesystem and process settings</li><li>OCI runtime creates kernel isolation and starts the entry process</li><li>Process binds a socket; clients connect using the Pod's network path</li></ol><figcaption>Image distribution, container creation and application readiness are separate boundaries.</figcaption></figure>
+<figure class="lesson-diagram vector-figure" data-object="topology" data-source="nginx-image-launch" aria-labelledby="nginx-image-launch-heading">
+  <strong class="diagram-title obj-label" id="nginx-image-launch-heading">Image bytes become an nginx process on the shared kernel</strong>
+  <div class="obj-scroll" role="region" aria-labelledby="nginx-image-launch-heading" tabindex="0">
+    <svg class="vector-diagram obj-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 664 313" width="664" height="313" role="img" aria-labelledby="nginx-image-launch-title nginx-image-launch-desc" style="--obj-svg-min:570px;max-width:664px">
+      <title id="nginx-image-launch-title">Image bytes become an nginx process on the shared kernel</title>
+      <desc id="nginx-image-launch-desc">The registry serves the platform manifest, layers and process configuration for nginx. The container runtime prepares a writable filesystem view and process settings. The Start via OCI runtime with kernel isolation. A client must separately connect to its port through the Pod network.</desc>
+      <defs><marker id="nginx-image-launch-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+      <rect class="v-panel" x="12" y="24" width="196" height="78" rx="9"/>
+      <text class="v-label" x="24" y="47" text-anchor="start">Registry</text>
+      <text class="v-small" x="24" y="67" text-anchor="start">nginx:alpine</text>
+      <text class="v-small" x="24" y="86" text-anchor="start">Manifest · layers · config</text>
+      <rect class="v-panel" x="250" y="10" width="402" height="292" rx="9"/>
+      <text class="v-tag" x="267" y="34" text-anchor="start">LINUX NODE</text>
+      <rect class="v-panel" x="267" y="50" width="368" height="68" rx="9"/>
+      <text class="v-label" x="279" y="73" text-anchor="start">Container runtime</text>
+      <text class="v-small" x="279" y="93" text-anchor="start">Prepare rootfs and process settings</text>
+      <rect class="v-core" x="267" y="169" width="368" height="117" rx="9"/>
+      <text class="v-tag" x="281" y="191" text-anchor="start">SHARED LINUX KERNEL</text>
+      <rect class="v-panel" x="291" y="205" width="320" height="65" rx="9"/>
+      <text class="v-label" x="303" y="228" text-anchor="start">nginx in Pod isolation</text>
+      <text class="v-small" x="303" y="248" text-anchor="start">Entry process binds TCP :80</text>
+      <path class="edge" d="M208 71 H266" marker-end="url(#nginx-image-launch-arrow)"/>
+      <text class="v-mono" x="228" y="60" text-anchor="middle">pull</text>
+      <path class="edge" d="M450 118 V204" marker-end="url(#nginx-image-launch-arrow)"/>
+      <text class="v-mono" x="462" y="144" text-anchor="start">Start via OCI runtime</text>
+      <rect class="v-panel" x="12" y="205" width="166" height="65" rx="9"/>
+      <text class="v-label" x="24" y="228" text-anchor="start">Client socket</text>
+      <text class="v-small" x="24" y="248" text-anchor="start">HTTP request</text>
+      <path class="edge" d="M178 242 H290" marker-end="url(#nginx-image-launch-arrow)"/>
+      <text class="v-mono" x="233" y="232" text-anchor="middle">Pod network</text>
+    </svg>
+  </div>
+  <p class="vector-hint">Scroll the diagram if needed to follow every connection.</p>
+  <figcaption>A pulled image cannot answer HTTP. The runtime must start the process, and the process must listen on a reachable socket.</figcaption>
+</figure>
 <p>The OCI image and distribution specifications describe content and transport; the OCI runtime specification describes a filesystem bundle and process setup. Docker provides a build/run user experience and daemon; containerd manages images, snapshots and container lifecycle, and commonly calls a low-level OCI runtime such as runc to create the process. In the lab, kubelet uses the Kubernetes Container Runtime Interface (CRI) to talk to containerd rather than calling the Docker CLI. A Docker-driven Minikube node can therefore run a containerd-backed Kubernetes workload. Runtime and driver answer different questions.</p>
 <p>For the Docker driver setup, try the packaged nginx process directly before asking Kubernetes to run it. With your authorized local Docker daemon, <code>docker run --rm --name textbook-web -p 127.0.0.1:18081:80 nginx:alpine</code> publishes a host loopback port to the container port. From another terminal, <code>curl -i http://127.0.0.1:18081/</code> proves the published path. <code>docker exec textbook-web cat /proc/1/comm</code> reads from its Linux process view, while <code>docker inspect --format '{{.Image}}' textbook-web</code> reports the local image ID, not necessarily the registry manifest digest. Stop only this disposable container with <code>docker stop textbook-web</code>. If the port/name is already occupied, choose an unused one; do not stop unrelated containers. Kubernetes will replace the Docker CLI's startup instruction with a Pod spec; it won't automatically publish the Pod's port to the host.</p>
 <h3 id="process-tree">Observe one execution from image bytes to exit</h3>
