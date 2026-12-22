@@ -1,6 +1,6 @@
 # Kubernetes on Minikube
 
-Follow the [learning path](index.html#roadmap) through six modules and 24 weeks. Each topic explains the concepts, sets two practical assignments or mock attempts, and lists the evidence needed to pass. The [handbook](docs/course-handbook.html) holds the lab setup, progress checklist, capstone brief, reading shelf and four timed mocks.
+Follow the [learning path](index.html#roadmap) through six modules and 24 lessons. Each topic explains the concepts, sets two practical assignments or mock attempts, and lists the evidence needed to pass. The [handbook](docs/course-handbook.html) holds the lab setup, progress checklist, capstone brief, reading shelf and four timed mocks.
 
 1. Read the [lab setup](docs/course-handbook.html#setup), then start with [Linux and containers](modules/control-loop/linux-and-containers/index.html).
 2. Copy the [lab plan](templates/lab.md) and [evidence record](templates/evidence.md) into the topic folder alongside your manifests. Review each criterion before checking off the topic in the handbook; keep blocked or simulated work visible in your evidence. Then follow **Next** at the bottom of the lesson, including when you move to a new module.
