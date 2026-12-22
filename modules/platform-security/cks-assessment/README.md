@@ -1,7 +1,0 @@
-# CKS assessment
-
-**Track:** CKS · **Minikube profiles:** audit + ops
-
-Open the [topic page](index.html) for the assignments and pass criteria. Copy the [lab plan](../../../templates/lab.md) and [evidence record](../../../templates/evidence.md) here, alongside any manifests you write.
-
-Use the two [CKS mock forms](../../../kubernetes-minikube-course.html#exam). Keep a separate evidence record for each attempt.
