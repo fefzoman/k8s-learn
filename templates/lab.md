@@ -1,6 +1,6 @@
 # Lab plan
 
-- Week and assignment:
+- Module, topic and assignment:
 - Expected outcome (from the course):
 - Minikube profile / kubectl context:
 - Disposable namespace (or approved node-level scope):

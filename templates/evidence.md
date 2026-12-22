@@ -1,6 +1,6 @@
 # Evidence record
 
-- Week and assignment:
+- Module, topic and assignment:
 - UTC date / profile / namespace:
 - Related manifests or commit:
 - Status: verified / failed / blocked / not run

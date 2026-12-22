@@ -1,10 +1,10 @@
 # Kubernetes on Minikube
 
-This repository is a workspace for the 24-week CKA → CKS course. Open [index.html](index.html) in a browser for the workspace guide. The [original course](kubernetes-minikube-course.html) is the source for assignments, pass criteria, progress tracking and mock scores.
+This CKA → CKS workspace is organized as `modules/<module>/<topic>/`. Open the [HTML guide](index.html) in a browser to browse all six modules and 24 topics. The [original course](kubernetes-minikube-course.html) remains the reference for assignments, pass criteria, progress tracking and mock scores.
 
-1. Read the [lab setup](kubernetes-minikube-course.html#setup), then start in [week 01](weeks/01/README.md). The guide links to all 24 workspaces.
-2. Copy the [lab plan](templates/lab.md) and [evidence record](templates/evidence.md) into the current week's folder. Add your manifests alongside them, and mark the week complete in the course only after verifying its pass criteria.
-3. Use [capstone/](capstone/README.md) for the shared pipeline in weeks 17 and 23. The [timed mocks](kubernetes-minikube-course.html#exam) belong to weeks 18 and 24.
+1. Read the [lab setup](kubernetes-minikube-course.html#setup), then start with [Linux and containers](modules/control-loop/linux-and-containers/README.md).
+2. Copy the [lab plan](templates/lab.md) and [evidence record](templates/evidence.md) into the topic folder alongside your manifests. Mark the assignment complete in the original course only after verifying its pass criteria.
+3. Use the [capstone workspace](capstone/README.md) for the pipeline recovery and incident response topics. Use the [timed mocks](kubernetes-minikube-course.html#exam) for the CKA and CKS assessment topics.
 
 Work only in dedicated local Minikube profiles and disposable namespaces. Check the context and namespace before changing anything. Commit sanitized evidence only; keep credentials, kubeconfigs, private keys, snapshots and raw logs outside the repository. The ignore rules are a backstop, not a secret scanner.
 
