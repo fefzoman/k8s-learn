@@ -119,9 +119,9 @@ nav { max-height:calc(100vh - 9rem); overflow-y:auto; scrollbar-width:thin; }
 .lesson-diagram .diagram-kernel { background:var(--mint); border-color:var(--green); }
 .lesson-diagram .diagram-arrow { text-align:center; color:var(--muted); margin:.5rem 0; font-size:.85rem; }
 .lesson-diagram .diagram-note { margin:1rem 0 0; font-size:.85rem; }
-.lesson-diagram .diagram-flow { list-style:none; padding:0; margin:0; }
+.lesson-diagram .diagram-flow { list-style:none; padding:0; margin:0; text-align:center; }
 .lesson-diagram .diagram-flow > li { padding:0; margin:0; }
-.lesson-diagram .diagram-flow > li + li::before { content:"↓"; display:block; text-align:center; color:var(--muted); padding:.3rem; }
+.lesson-diagram .diagram-flow > li + li::before { content:"↓"; display:block; color:var(--muted); padding:.3rem; }
 .lesson-diagram .diagram-tree, .lesson-diagram .diagram-tree ul { list-style:none; padding-left:1rem; }
 .lesson-diagram .diagram-tree { padding:0; margin:0; }
 .lesson-diagram .diagram-tree ul { border-left:1px solid var(--green); margin-left:.5rem; }
