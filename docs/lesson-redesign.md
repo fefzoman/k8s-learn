@@ -47,6 +47,7 @@ In this matrix, “gap → treatment” includes missing mechanisms, causal evid
 - [ ] Phase 10: map the significant concepts to required depth and evidence, separate from runtime status.
 - [x] Phase 11, Wave 1 (14, 18, 19): clean-host init/join trace, discovery-to-placement assessment drill and kubelet authentication review. Remaining: mixed-version interruption, full independent timed attempts and edition-specific/live hardening evidence.
 - [x] Phase 11, Wave 2 first pass (11–13, 21–24): edge failure ladder, storage handoffs, same-app chart and operator lifecycle, mesh identity and credential ordering, artifact/audit evidence, CKS timed transfer drill. Remaining: live add-on chains, release/certificate coupling and independent mock scoring.
-- [ ] Phase 11, Waves 3–5: see the pre-edit audit for the work queue.
+- [x] Phase 11, Wave 3 first pass (01, 05–06, 15–17, 20): process tree, runtime evidence, controller timing/placement cases, quorum/restoration, eight fault categories and a transaction trace. Remaining: end-to-end pipeline, execution/telemetry of all incidents, and scheduler/privilege variants.
+- [ ] Phase 11, Waves 4–5: see the pre-edit audit for the work queue.
 - [ ] Phase 12: practical campaign on a dedicated profile; preserve baseline evidence separately.
 - [ ] Phase 13: independently reassess resulting lessons, review prerequisites and obtain evidence from learners. No automatic promotion based on added text or passing cluster checks.

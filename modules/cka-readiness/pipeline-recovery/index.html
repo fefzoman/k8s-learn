@@ -34,6 +34,38 @@
 </tbody></table></div>
 <p>The target total is 14.00, but both a missing row and an extra differently valued row can produce a correct total by coincidence. Verify exact set and cardinality, per-ID payload and normalized result, total and duplicate replays. Alert on oldest missing committed input separately from oldest unprocessed input. Suppose repair is verified at 12:23 and backlog is empty at 12:29: measured clearance is six minutes, even though detection took twelve minutes and delivery interruption was longer. Report those intervals rather than implying six minutes of total service impact.</p>
 <p>Under sustained overload, more workers can saturate the same database's lock or connection capacity. Budget concurrency based on observed throughput and backlog growth, not CPU alone. Let producer retries back off, retain deterministic IDs and consider a bounded queue if ingestion and processing have very different availability targets. If the API is committed but the location is lost beyond recovery, only a full backup/replay plan including source data can recover; a Kubernetes etcd backup is not a batch ledger backup.</p>
+<h3 id="transaction-trace">Follow one synthetic batch through uncertainty</h3>
+<p>Batch <code>day7-0600</code> carries amount 125 in minor units. A waits for a database commit before emitting 201. B submits the same ID while A is open. The unique index makes B wait for the winner; if A rolls back, B can become the first accepted write. At PostgreSQL READ COMMITTED, if B uses <code>INSERT ... ON CONFLICT DO NOTHING</code> and inserts nothing after a concurrent commit, compare the canonical payload in a subsequent statement with a fresh snapshot, not by assuming the conflicting row was visible to the original statement. Match 125 to return 200; 126 under the same ID is 409, not a new version of the accepted input. If the database cannot commit, do not acknowledge 201; return a retryable response for unavailability, retaining the same business ID.</p>
+<div class="table-scroll"><table><caption>One transaction owns each durable transition</caption><thead><tr><th scope="col">Step</th><th scope="col">Committed input</th><th scope="col">Committed output</th><th scope="col">Recovery interpretation</th></tr></thead><tbody>
+<tr><th scope="row">A committed; response lost</th><td>125, pending</td><td>none</td><td>Producer only knows timeout. Retry the same ID and compare payload.</td></tr>
+<tr><th scope="row">Worker locks row and computes; process dies before commit</th><td>125, pending</td><td>none</td><td>Database rolls back when the session ends. Another worker can claim the row.</td></tr>
+<tr><th scope="row">Worker commits output and completion; process dies before logging</th><td>125, complete</td><td>one output for this ID</td><td>Logs are not the durable checkpoint; do not emit an additional output on restart.</td></tr>
+<tr><th scope="row">Routing or DB breaks for three intervals</th><td>some IDs missing or pending</td><td>some complete</td><td>Compare schedule ledger, accepted IDs and completed IDs. Replay missing inputs, retry pending work using its recorded state, and measure oldest pending age.</td></tr>
+</tbody></table></div>
+<p>At 30 accepted batches per minute and 40 processed after repair, an initial backlog of 100 drains in about ten minutes if those rates hold. At 30 or less processed per minute it does not drain. More Pods can contend on database connections or locks and make service worse. Choose bounded attempts and database timeouts. A transaction can cover the completion row and a PostgreSQL output row; it cannot atomically commit an unrelated external HTTP side effect without a separate protocol. Kubernetes restarts and places processes, PostgreSQL provides the transactional and uniqueness guarantees under the configured durability policy, and application logic chooses IDs, canonical comparisons, response semantics and reconciliation.</p>
+<h3 id="database-replay-demo">Rehearse the database invariant without writing the capstone</h3>
+<p>Use a fresh disposable PostgreSQL 17 database in Minikube, with no external Service, synthetic data only, and a client already authorized to run <code>psql</code> there. Do not use an existing schema. Run the following transaction trace with the client's stop-on-error setting enabled. It deliberately tests only the database boundary: switch between a rolled-back worker attempt and a committed one without building an HTTP server, payload validator, queue worker or solution to the graded assignment.</p>
+<pre><code class="language-sql">CREATE TABLE receipt (id text PRIMARY KEY, amount integer NOT NULL, complete boolean NOT NULL DEFAULT false);
+CREATE TABLE normalized (id text PRIMARY KEY REFERENCES receipt(id), amount integer NOT NULL);
+BEGIN;
+INSERT INTO receipt VALUES ('demo',125);
+COMMIT;
+INSERT INTO receipt VALUES ('demo',125) ON CONFLICT DO NOTHING;
+SELECT id, amount, complete FROM receipt;
+BEGIN;
+SELECT id FROM receipt WHERE NOT complete FOR UPDATE;
+INSERT INTO normalized VALUES ('demo',125);
+UPDATE receipt SET complete = true WHERE id = 'demo';
+ROLLBACK;
+SELECT count(*) AS outputs_after_rollback FROM normalized;
+BEGIN;
+SELECT id FROM receipt WHERE NOT complete FOR UPDATE;
+INSERT INTO normalized VALUES ('demo',125);
+UPDATE receipt SET complete = true WHERE id = 'demo';
+COMMIT;
+SELECT r.id, r.complete, count(n.id), sum(n.amount)
+FROM receipt r LEFT JOIN normalized n USING (id) GROUP BY r.id;</code></pre>
+<p>Observed with PostgreSQL 17.12: the first insert added one row, replay added zero, rollback left zero normalized rows, and the resulting ledger recorded complete with one output totalling 125. The SQL rollback represents the transactional outcome of a pre-commit disconnect; this run did not kill a worker or dispatch competing clients. An HTTP retry can only get the right 200/409 response if the application separately compares canonical inputs. Try a different amount under the same ID and examine the unchanged receipt; a zero-row insert is not enough to decide whether that retry should succeed. Delete only this disposable database after preserving sanitized evidence.</p>
 <h3>Check your reasoning</h3>
 <details><summary>Predict: API reports timeout after commit; how can the caller recover safely?</summary><p>Retry the same stable ID and canonical payload. The API must distinguish an equivalent replay from a conflicting replacement.</p></details>
 <details><summary>Diagnose: all HTTP calls succeed but backlog age doubles.</summary><p>Inspect worker scheduling, leases/locks, error rates and storage latency. The ingress/acceptance path does not establish completion.</p></details>
